@@ -16,10 +16,10 @@ namespace PlayMates
         /// <summary>The game cards currently shown (tests).</summary>
         public IReadOnlyList<Pressable> Cards => cards;
 
-        static readonly Color[] TitleColors = { PlayerStyle.Color(0), PlayerStyle.Color(3), PlayerStyle.Color(2), PlayerStyle.Color(1), Palette.Purple };
 
         readonly List<Pressable> segments = new List<Pressable>();
         readonly List<Pressable> cards = new List<Pressable>();
+        readonly List<TextMeshProUGUI> numbers = new List<TextMeshProUGUI>();
         RectTransform grid;
         GridLayoutGroup gridLayout;
         float lastWidth = -1;
@@ -36,52 +36,36 @@ namespace PlayMates
         void Build(RectTransform root, int players)
         {
             Backdrop.Create(root, Palette.Paper, Palette.Paper);
-            UI.Shape(root, (p, r) => GameIntro.PaintBubbles(p, r, Palette.Darken(Palette.Paper, 0.06f)), "Bubbles");
-            var ambient = UIParticles.Create(root, "Floaties");
-            ambient.AmbientPerSecond = 2.2f;
 
             var safe = UI.Rect("Safe", root).Stretch();
             safe.gameObject.AddComponent<SafeArea>();
-            var content = UI.Rect("Content", safe).Stretch(26, 0, 26, 16);
+            var content = UI.Rect("Content", safe).Stretch(26, 0, 26, 0);
 
             var col = content.gameObject.AddComponent<VerticalLayoutGroup>();
-            col.spacing = 14;
+            col.spacing = 18;
             col.childControlWidth = col.childControlHeight = true;
             col.childForceExpandWidth = true;
             col.childForceExpandHeight = false;
 
-            // Settings row (sound / music) at the top right.
-            var top = UI.Rect("TopBar", content);
-            top.Layout(prefHeight: 74, flexHeight: 0);
-            MakeToggle(top, 0, (p, r) => Icons.Speaker(p, r, Sfx.SoundOn), () => Sfx.SoundOn = !Sfx.SoundOn);
-            MakeToggle(top, 1, (p, r) => Icons.Note(p, r, Sfx.MusicOn), () => Sfx.MusicOn = !Sfx.MusicOn);
+            BuildHeader(content);
 
-            BuildTitle(content);
-
-            var playersL = UI.Text(content, "How many players?", 44, Palette.Ink, TextLook.Plain, "PlayersLabel");
-            playersL.Layout(prefHeight: 52, flexHeight: 0);
-
+            // ── Players: four round picks ────────────────────────────────────────
+            var playersL = UI.Text(content, "PLAYERS", 34, Palette.Muted, TextLook.Plain, "PlayersLabel");
+            playersL.Layout(prefHeight: 40, flexHeight: 0);
             var seg = UI.Rect("PlayerPicker", content);
-            seg.Layout(prefHeight: 138, flexHeight: 0);   // don't let the buttons' stretch take the list's space
+            seg.Layout(prefHeight: 118, flexHeight: 0);   // don't let the buttons' stretch take the list's space
             for (int n = 1; n <= 4; n++)
             {
                 int count = n;
-                var cell = UI.Rect($"Players{n}", seg).Anchor(new Vector2((n - 1) / 4f, 0), new Vector2(n / 4f, 1), 6);
-                var b = UI.Button(cell, null, Palette.Cream, 0, 28, 12, "Button");
-                var faces = UI.Shape(b.Content, (p, r) => PaintPlayerFaces(p, r, count), "Faces");
-                faces.rectTransform.Stretch(6, 34, 6, 4);
-                var num = UI.Text(b.Content, count.ToString(), 34, Palette.Ink, TextLook.Plain, "Number");
-                num.rectTransform.anchorMin = new Vector2(0, 0);
-                num.rectTransform.anchorMax = new Vector2(1, 0);
-                num.rectTransform.pivot = new Vector2(0.5f, 0);
-                num.rectTransform.sizeDelta = new Vector2(0, 38);
-                num.rectTransform.anchoredPosition = new Vector2(0, -2);
+                var cell = UI.Rect($"Players{n}", seg);
+                cell.anchorMin = cell.anchorMax = new Vector2((n - 0.5f) / 4f, 0.5f);
+                cell.sizeDelta = new Vector2(112, 112);
+                var b = UI.Button(cell, null, Palette.Cream, 0, 56, 6, "Button");
+                var num = UI.Text(b.Content, count.ToString(), 60, Palette.Muted, TextLook.Plain, "Number");
                 b.Clicked += () => Select(count);
                 segments.Add(b);
+                numbers.Add(num);
             }
-
-            var pickL = UI.Text(content, "Pick a game!", 44, Palette.Ink, TextLook.Plain, "GamesLabel");
-            pickL.Layout(prefHeight: 52, flexHeight: 0);
 
             var scrollRT = UI.Rect("Scroll", content);
             scrollRT.Layout(flexHeight: 1);
@@ -97,10 +81,10 @@ namespace PlayMates
             grid.pivot = new Vector2(0.5f, 1);
             grid.offsetMin = grid.offsetMax = Vector2.zero;
             gridLayout = grid.gameObject.AddComponent<GridLayoutGroup>();
-            gridLayout.spacing = new Vector2(18, 18);
+            gridLayout.spacing = new Vector2(0, 18);
             gridLayout.padding = new RectOffset(0, 0, 6, 30);
             gridLayout.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            gridLayout.constraintCount = 2;
+            gridLayout.constraintCount = 1;
             var fitter = grid.gameObject.AddComponent<ContentSizeFitter>();
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             scroll.viewport = viewport;
@@ -114,33 +98,48 @@ namespace PlayMates
 
         void OnEnable() { if (fx != null) Fx.Layer = fx; }
 
-        void BuildTitle(RectTransform content)
+        /// <summary>A solid colour panel across the top (it runs up under the status bar) with
+        /// rounded bottom corners, soft tone bubbles, the big white title and the sound toggles.</summary>
+        void BuildHeader(RectTransform content)
         {
-            var title = UI.Rect("Title", content);
-            title.Layout(prefHeight: 150, flexHeight: 0);
-            const string word = "PlayMates";
-            const float size = 124f, overlap = 2f;
-            var letters = new TextMeshProUGUI[word.Length];
-            var widths = new float[word.Length];
-            float total = 0;
-            for (int k = 0; k < word.Length; k++)
+            var header = UI.Rect("Header", content);
+            header.Layout(prefHeight: 330, flexHeight: 0);
+            var panelCol = PlayerStyle.Color(1);
+            UI.Shape(header, (p, r) =>
             {
-                letters[k] = UI.Text(title, word[k].ToString(), size, TitleColors[k % TitleColors.Length], TextLook.Outline, $"L{k}");
-                widths[k] = letters[k].GetPreferredValues(word[k].ToString()).x - overlap;
-                total += widths[k];
-            }
-            float x = -total / 2;
-            for (int k = 0; k < word.Length; k++)
-            {
-                var rt = letters[k].rectTransform;
-                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-                rt.sizeDelta = new Vector2(widths[k] + 30, 150);
-                rt.anchoredPosition = new Vector2(x + widths[k] / 2, 0);
-                x += widths[k];
-                rt.localEulerAngles = new Vector3(0, 0, (k % 2 == 0 ? 1 : -1) * 4);
-                Bob.On(rt, 8f, 1.6f, k * 0.11f, 5f);
-                StartCoroutine(DropIn(rt, 0.05f * k));
-            }
+                // Reach past the content insets (26) to the screen edges, and far up past the top.
+                var panel = new Rect(r.x - 26, r.y, r.width + 52, r.height + 2000);
+                p.RoundedRect(panel, 60, panelCol);
+                var tone = Palette.Darken(panelCol, 0.1f);
+                p.Circle(new Vector2(panel.xMin + 70, r.yMax - 40), 150, tone);
+                p.Circle(new Vector2(panel.xMax - 60, r.y + 110), 110, tone);
+            }, "Panel");
+
+            var bar = UI.Rect("Toggles", header);
+            bar.anchorMin = new Vector2(0, 1);
+            bar.anchorMax = new Vector2(1, 1);
+            bar.pivot = new Vector2(0.5f, 1);
+            bar.sizeDelta = new Vector2(0, 84);
+            bar.anchoredPosition = new Vector2(0, -14);
+            MakeToggle(bar, 0, (p, r) => Icons.Speaker(p, r, Sfx.SoundOn), () => Sfx.SoundOn = !Sfx.SoundOn);
+            MakeToggle(bar, 1, (p, r) => Icons.Note(p, r, Sfx.MusicOn), () => Sfx.MusicOn = !Sfx.MusicOn);
+
+            var title = UI.Text(header, "PLAYMATES", 112, Palette.Cream, TextLook.Outline, "Title");
+            title.rectTransform.anchorMin = new Vector2(0, 0.5f);
+            title.rectTransform.anchorMax = new Vector2(1, 0.5f);
+            title.rectTransform.sizeDelta = new Vector2(0, 130);
+            title.rectTransform.anchoredPosition = new Vector2(0, -10);
+            title.enableAutoSizing = true;
+            title.fontSizeMin = 70;
+            title.fontSizeMax = 112;
+            StartCoroutine(DropIn(title.rectTransform, 0f));
+
+            var tag = UI.Text(header, "Party games for 1-4 players on one phone!", 32, Palette.Cream, TextLook.Outline, "Tagline");
+            tag.rectTransform.anchorMin = new Vector2(0, 0);
+            tag.rectTransform.anchorMax = new Vector2(1, 0);
+            tag.rectTransform.pivot = new Vector2(0.5f, 0);
+            tag.rectTransform.sizeDelta = new Vector2(0, 44);
+            tag.rectTransform.anchoredPosition = new Vector2(0, 50);
         }
 
         IEnumerator DropIn(RectTransform rt, float delay)
@@ -155,9 +154,9 @@ namespace PlayMates
             var rt = UI.Rect($"Toggle{slot}", bar);
             rt.anchorMin = rt.anchorMax = new Vector2(1, 0.5f);
             rt.pivot = new Vector2(1, 0.5f);
-            rt.sizeDelta = new Vector2(78, 74);
-            rt.anchoredPosition = new Vector2(-slot * 90, 0);
-            var b = UI.Button(rt, null, Palette.Cream, 0, 30, 8, "Button");
+            rt.sizeDelta = new Vector2(80, 82);
+            rt.anchoredPosition = new Vector2(-slot * 96, 0);
+            var b = UI.Button(rt, null, Palette.Cream, 0, 40, 4, "Button");
             var g = UI.Shape(b.Content, (p, r) => icon(p, r), "Icon");
             b.Clicked += () => { toggle(); g.Redraw(); };
         }
@@ -186,7 +185,7 @@ namespace PlayMates
             float w = grid.rect.width;
             if (Mathf.Approximately(w, lastWidth) || w <= 0) return;
             lastWidth = w;
-            gridLayout.cellSize = new Vector2((w - gridLayout.spacing.x) / 2f, 340);
+            gridLayout.cellSize = new Vector2(w, 196);
         }
 
         /// <summary>Choose the player count and show the games that support it. Public for tests.</summary>
@@ -196,7 +195,8 @@ namespace PlayMates
             for (int k = 0; k < segments.Count; k++)
             {
                 bool on = k + 1 == n;
-                segments[k].Box.SetFill(on ? Palette.Gold : Palette.Cream);
+                segments[k].Box.SetFill(on ? Palette.Hex(0x3DBE7A) : Palette.Cream);
+                numbers[k].color = on ? Palette.Cream : Palette.Muted;
                 if (on && !silent) Spring.Pop(segments[k].transform, 7f);
             }
             cards.Clear();
@@ -206,29 +206,41 @@ namespace PlayMates
                 if (n >= g.MinPlayers && n <= g.MaxPlayers) Card(g, idx++);
         }
 
+        /// <summary>A full-width flat colour block: big white title and a short line on the left,
+        /// the game's picture on a tone disc on the right.</summary>
         void Card(GameInfo g, int index)
         {
             var cell = UI.Rect(g.Id, grid);
-            var b = UI.Button(cell, null, g.Color, 0, 40, 16, "Card");
+            var b = UI.Button(cell, null, g.Color, 0, 44, 0, "Card");
             var face = b.Content;
 
-            var icon = UI.Rect("Icon", face);
-            icon.anchorMin = new Vector2(0.5f, 1);
-            icon.anchorMax = new Vector2(0.5f, 1);
-            icon.sizeDelta = new Vector2(220, 190);
-            icon.anchoredPosition = new Vector2(0, -120);
-            UI.Shape(icon, g.PaintIcon, "IconShape");
-            Bob.On(icon, 6f, 1.8f, index * 0.27f, 4f);
+            UI.Shape(face, (p, r) =>
+            {
+                var tone = Palette.Darken(g.Color, 0.1f);
+                p.Circle(new Vector2(r.xMax - r.height * 0.62f, r.center.y), r.height * 0.44f, tone);
+            }, "Bubbles");
 
-            var title = UI.Text(face, g.Title, 50, Palette.Cream, TextLook.Outline, "Title");
-            title.rectTransform.anchorMin = new Vector2(0, 0);
-            title.rectTransform.anchorMax = new Vector2(1, 0);
-            title.rectTransform.pivot = new Vector2(0.5f, 0);
-            title.rectTransform.sizeDelta = new Vector2(-16, 66);
-            title.rectTransform.anchoredPosition = new Vector2(0, 30);
+            var icon = UI.Rect("Icon", face);
+            icon.anchorMin = icon.anchorMax = new Vector2(1, 0.5f);
+            icon.sizeDelta = new Vector2(170, 160);
+            icon.anchoredPosition = new Vector2(-120, 0);
+            UI.Shape(icon, g.PaintIcon, "IconShape");
+            Bob.On(icon, 5f, 1.8f, index * 0.27f, 3f);
+
+            var title = UI.Text(face, g.Title.ToUpperInvariant(), 52, Palette.Cream, TextLook.Outline, "Title");
+            title.alignment = TextAlignmentOptions.BottomLeft;
+            title.rectTransform.Stretch(34, 96, 230, 26);
             title.enableAutoSizing = true;
-            title.fontSizeMin = 26;
-            title.fontSizeMax = 50;
+            title.fontSizeMin = 34;
+            title.fontSizeMax = 52;
+
+            var sub = UI.Text(face, g.Subtitle, 28, Palette.Cream, TextLook.Outline, "Subtitle");
+            sub.alignment = TextAlignmentOptions.TopLeft;
+            sub.textWrappingMode = TextWrappingModes.Normal;
+            sub.rectTransform.Stretch(34, 18, 230, 104);
+            sub.enableAutoSizing = true;
+            sub.fontSizeMin = 22;
+            sub.fontSizeMax = 28;
 
             b.Clicked += () => PlayRequested?.Invoke(g, PlayerCount);
             cards.Add(b);
