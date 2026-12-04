@@ -260,13 +260,17 @@ namespace PlayMates
         public static void MoleCard(Painter p, Rect r)
         {
             float s = Mathf.Min(r.width, r.height);
-            var c = r.center;
-            float R = s * 0.44f;
             var ground = Palette.Grass;
-            p.Circle(c, R * 1.16f, Palette.A(Palette.Darken(ground, 0.25f), 0.3f));
-            p.Circle(c, R, Palette.Darken(ground, 0.34f));
-            p.Circle(c, R * 0.85f, Palette.Darken(ground, 0.14f));
-            PaintCritterRound(p, c, R * 0.86f, Critter.Mole, false, 0, PlayerStyle.Color(0));
+            var holeC = new Vector2(r.center.x, r.yMin + s * 0.26f);
+            float rx = s * 0.44f, ry = rx * 0.4f;
+            p.Ellipse(holeC, rx * 1.14f, ry * 1.3f, Palette.A(Palette.Darken(ground, 0.25f), 0.3f));
+            p.Ellipse(holeC, rx, ry, Palette.Darken(ground, 0.34f));
+            p.Ellipse(holeC + new Vector2(0, ry * 0.08f), rx * 0.84f, ry * 0.72f, Palette.Darken(ground, 0.55f));
+            // A small mole half out of the hole: head + a short body, then the front lip over it.
+            float k = s * 0.95f, hr = k * 0.27f;
+            PaintCritter(p, new Vector2(r.center.x, holeC.y + hr * 1.45f), k, Critter.Mole, false, 0, hr * 1.45f, PlayerStyle.Color(0));
+            var lip = Painter.EllipsePoints(holeC, rx * 0.92f, ry * 0.86f, Mathf.PI * 1.02f, Mathf.PI * 1.98f, 24);
+            p.Polyline(lip, ry * 0.3f, Palette.Darken(ground, 0.34f));
         }
 
         public static void TapCard(Painter p, Rect r)

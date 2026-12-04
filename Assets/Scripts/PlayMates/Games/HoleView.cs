@@ -3,16 +3,22 @@ using UnityEngine;
 namespace PlayMates
 {
     /// <summary>
-    /// One hole on a Whack-a-Mole board, seen from above: a round tone-on-tone ring dug into the
-    /// player's colour. A critter pops up *inside* the ring (scales in with a bounce) and always fits
-    /// within it, then shrinks back down when it ducks.
+    /// One hole on a Whack-a-Mole board: a flat, tone-on-tone oval dug into the player's colour.
+    /// A small critter rises up out of it (clipped at the rim by a stencil mask, with the hole's
+    /// front lip drawn over its body), wobbles while it waits, squashes when whacked and sinks
+    /// back down. The critter is about half the hole's width, so it always sits inside the hole.
     /// </summary>
     public class HoleView : MonoBehaviour
     {
+        const float Rim = 0.3f;          // rim line (hole centre) from the bottom, as a fraction of the rect
+        const float HiddenY = -0.72f;    // deep enough that nothing (bomb spark, crown) peeks out
+        const float HeadY = 0.58f;       // head centre when fully up, fraction of the rect height
+        const float SizeK = 0.74f;       // PaintCritter size factor: head radius = 0.27 * 0.74 = 0.2 of the height
+
         public Icons.Critter Kind { get; private set; }
         /// <summary>Whose mole it is: a player index, or -1 for none (golden, bombs, decoys).</summary>
         public int Team { get; private set; } = -1;
-        public bool Up { get; private set; }     // visible and whackable
+        public bool Up { get; private set; }     // visible above the rim, and whackable
         public bool Hit { get; private set; }
         public int Ttl;                          // ticks until it ducks back down
         /// <summary>The ground colour the hole is dug into (the player's zone colour).</summary>
@@ -22,7 +28,7 @@ namespace PlayMates
         RectTransform rt, critterRT;
         ShapeGraphic critter;
 
-        // Pop animation: 0 = hidden, 1 = fully up.
+        // Rise animation: 0 = hidden below the rim, 1 = fully up.
         float rise, from, to, t, dur;
         bool back;
         float squashT = -1, upTime;
@@ -40,27 +46,53 @@ namespace PlayMates
             return hv;
         }
 
-        /// <summary>Ring radius for a hole rect: the hole is always round, whatever the rect's shape.</summary>
-        static float RingRadius(Rect r) => Mathf.Min(r.width, r.height) * 0.46f;
+        /// <summary>The hole's oval radii for a rect: wide and shallow, as if seen from above at an angle.</summary>
+        static Vector2 Radii(Rect r)
+        {
+            float rx = Mathf.Min(r.width * 0.46f, r.height * 0.5f);
+            return new Vector2(rx, rx * 0.4f);
+        }
 
         void Build(RectTransform root)
         {
             rt = root;
             UI.Shape(rt, (p, r) =>
             {
-                float R = RingRadius(r);
-                var c = r.center;
-                p.Circle(c, R * 1.16f, Palette.A(Palette.Darken(Ground, 0.25f), 0.22f));   // soft glow
-                p.Circle(c, R, Palette.Darken(Ground, 0.34f));                              // ring
-                p.Circle(c, R * 0.85f, Palette.Darken(Ground, 0.14f));                      // inside
-            }, "Hole");
+                var c = new Vector2(r.center.x, r.yMin + r.height * Rim);
+                var rad = Radii(r);
+                p.Ellipse(c, rad.x * 1.14f, rad.y * 1.3f, Palette.A(Palette.Darken(Ground, 0.25f), 0.22f));   // soft glow
+                p.Ellipse(c, rad.x, rad.y, Palette.Darken(Ground, 0.34f));                                    // ring
+                p.Ellipse(c + new Vector2(0, rad.y * 0.08f), rad.x * 0.84f, rad.y * 0.72f, Palette.Darken(Ground, 0.55f));   // pit
+            }, "Dirt");
 
-            critterRT = UI.Rect("Critter", rt).Stretch();
-            critterRT.pivot = new Vector2(0.5f, 0.5f);
+            // Clip region: everything above the rim line.
+            var clip = UI.Rect("Clip", rt);
+            clip.anchorMin = new Vector2(-0.2f, Rim);
+            clip.anchorMax = new Vector2(1.2f, 1.6f);
+            clip.offsetMin = clip.offsetMax = Vector2.zero;
+            UI.ClipChildren(clip);   // stencil mask, so holes in rotated zones still show their critter
+
+            // The critter's rect equals the hole's rect (expressed in the wider, taller clip's anchors),
+            // then slides vertically.
+            critterRT = UI.Rect("Critter", clip);
+            critterRT.anchorMin = new Vector2(0.2f / 1.4f, -Rim / (1.6f - Rim));
+            critterRT.anchorMax = new Vector2(1.2f / 1.4f, (1 - Rim) / (1.6f - Rim));
+            critterRT.offsetMin = critterRT.offsetMax = Vector2.zero;
+            critterRT.pivot = new Vector2(0.5f, Rim);   // squash from the rim
             critter = critterRT.gameObject.AddComponent<ShapeGraphic>();
             critter.raycastTarget = false;
             critter.Paint = (p, r) =>
-                Icons.PaintCritterRound(p, r.center, RingRadius(r) * 0.86f, Kind, Hit, upTime, teamColor);
+                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * HeadY), r.height * SizeK, Kind, Hit, upTime, -1, teamColor);
+
+            // Front lip of the ring, over the critter's body so it rises out of the hole.
+            UI.Shape(rt, (p, r) =>
+            {
+                var c = new Vector2(r.center.x, r.yMin + r.height * Rim);
+                var rad = Radii(r);
+                var pts = Painter.EllipsePoints(c, rad.x * 0.92f, rad.y * 0.86f, Mathf.PI * 1.02f, Mathf.PI * 1.98f, 32);
+                p.Polyline(pts, rad.y * 0.3f, Palette.Darken(Ground, 0.34f));
+            }, "Lip");
+
             Place();
         }
 
@@ -74,15 +106,16 @@ namespace PlayMates
             Hit = false;
             Ttl = ticks;
             upTime = 0;
+            critterRT.localScale = Vector3.one;
             squashT = -1;
             critter.Redraw();
-            Animate(1, 0.24f, true);
+            Animate(1, 0.26f, true);
         }
 
         public void Duck()
         {
             Up = false;
-            Animate(0, 0.16f, false);
+            Animate(0, 0.18f, false);
         }
 
         public void Whack()
@@ -113,28 +146,33 @@ namespace PlayMates
                 float e = back ? Ease.OutBack(k) : k * k;
                 rise = Mathf.LerpUnclamped(from, to, e);
                 if (k >= 1) dur = 0;
+                Place();
             }
-            Place();
-        }
-
-        void Place()
-        {
-            critter.enabled = rise > 0.01f || dur > 0;
-            float s = Mathf.Max(0, rise);
             if (squashT >= 0)
             {
                 squashT += Time.deltaTime;
                 float k = Mathf.Clamp01(squashT / 0.22f);
-                var sq = Vector3.LerpUnclamped(new Vector3(1.25f, 0.7f, 1), new Vector3(0.92f, 0.92f, 1), Ease.OutElastic(k));
-                critterRT.localScale = sq * s;
+                critterRT.localScale = Vector3.LerpUnclamped(new Vector3(1.3f, 0.65f, 1), new Vector3(0.95f, 0.95f, 1), Ease.OutElastic(k));
                 if (k >= 1) squashT = -1;
             }
             else if (Up && !Hit && dur <= 0)
             {
-                float w = Mathf.Sin(upTime * 9f) * 0.03f;   // idle wobble so moles feel alive
-                critterRT.localScale = new Vector3((1 + w) * s, (1 - w) * s, 1);
+                // Idle wobble while up, so moles feel alive.
+                float w = Mathf.Sin(upTime * 9f) * 0.04f;
+                critterRT.localScale = new Vector3(1 + w, 1 - w, 1);
             }
-            else critterRT.localScale = new Vector3(s, s, 1);
+        }
+
+        void Place()
+        {
+            float s = rt.rect.height;
+            critterRT.anchoredPosition = new Vector2(0, Mathf.LerpUnclamped(HiddenY, 0f, rise) * s);
+            critter.enabled = rise > 0.01f || dur > 0;   // nothing can peek out while hidden
+        }
+
+        void OnRectTransformDimensionsChange()
+        {
+            if (critterRT != null) Place();
         }
     }
 }
