@@ -12,6 +12,11 @@ namespace PlayMates
         const float HiddenY = -1.08f;     // deep enough that no part (bomb spark, crown) peeks out
 
         public Icons.Critter Kind { get; private set; }
+        /// <summary>Whose mole it is: a player index, or -1 for none (golden, bombs, decoys).</summary>
+        public int Team { get; private set; } = -1;
+        Color? teamColor;
+        /// <summary>The ground colour the hole is dug into (the player's zone colour).</summary>
+        public Color Ground = Palette.Grass;
         public bool Up { get; private set; }     // visible above the rim, and whackable
         public bool Hit { get; private set; }
         public int Ttl;                          // ticks until it ducks back down
@@ -28,10 +33,11 @@ namespace PlayMates
         /// <summary>The critter's head, for aiming effects.</summary>
         public RectTransform CritterRect => critterRT;
 
-        public static HoleView Create(Transform parent)
+        public static HoleView Create(Transform parent, Color ground)
         {
             var rt = UI.Rect("Hole", parent);
             var hv = rt.gameObject.AddComponent<HoleView>();
+            hv.Ground = ground;
             hv.Build(rt);
             return hv;
         }
@@ -42,9 +48,9 @@ namespace PlayMates
             UI.Shape(rt, (p, r) =>
             {
                 var c = new Vector2(r.center.x, r.yMin + r.height * Rim);
-                float rx = r.width * 0.44f, ry = r.height * 0.15f, o = Mathf.Max(2.5f, r.height * 0.025f);
-                p.OutlinedEllipse(c, rx, ry, Palette.Dirt, o);
-                p.Ellipse(c + new Vector2(0, -ry * 0.25f), rx * 0.8f, ry * 0.6f, Palette.Darken(Palette.Dirt, 0.35f));
+                float rx = r.width * 0.42f, ry = r.height * 0.15f;
+                p.Ellipse(c, rx, ry, Palette.Darken(Ground, 0.3f));                                   // ring
+                p.Ellipse(c + new Vector2(0, ry * 0.06f), rx * 0.8f, ry * 0.7f, Palette.Darken(Ground, 0.55f));   // pit
             }, "Dirt");
 
             // Clip region: everything above the rim line.
@@ -64,23 +70,26 @@ namespace PlayMates
             critter = critterRT.gameObject.AddComponent<ShapeGraphic>();
             critter.raycastTarget = false;
             critter.Paint = (p, r) =>
-                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * 0.62f), r.height, Kind, Hit, upTime);
+                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * 0.62f), r.height, Kind, Hit, upTime, -1, teamColor);
 
             UI.Shape(rt, (p, r) =>
             {
                 var c = new Vector2(r.center.x, r.yMin + r.height * Rim);
-                float rx = r.width * 0.44f, ry = r.height * 0.15f, o = Mathf.Max(2.5f, r.height * 0.025f);
-                var pts = Painter.EllipsePoints(c, rx, ry, Mathf.PI * 1.02f, Mathf.PI * 1.98f, 32);
-                p.Polyline(pts, r.height * 0.075f + o * 2, Palette.Ink);
-                p.Polyline(pts, r.height * 0.075f, Palette.DirtLight);
+                float rx = r.width * 0.42f, ry = r.height * 0.15f;
+                // Front half of the ring, drawn over the critter so it rises out of the hole.
+                var pts = Painter.EllipsePoints(c, rx * 0.9f, ry * 0.85f, Mathf.PI * 1.02f, Mathf.PI * 1.98f, 32);
+                p.Polyline(pts, ry * 0.42f, Palette.Darken(Ground, 0.3f));
             }, "Lip");
 
             Place();
         }
 
-        public void PopUp(Icons.Critter kind, int ticks)
+        /// <param name="team">Player index whose hat it wears; -1 no hat; -2 a grey decoy hat.</param>
+        public void PopUp(Icons.Critter kind, int ticks, int team = -1)
         {
             Kind = kind;
+            Team = kind == Icons.Critter.Mole ? team : -1;
+            teamColor = Team >= 0 ? PlayerStyle.Color(Team) : Team == -2 ? Palette.Hex(0x9AA3B8) : (Color?)null;
             Up = true;
             Hit = false;
             Ttl = ticks;
@@ -146,6 +155,7 @@ namespace PlayMates
         {
             float s = rt.rect.height;
             critterRT.anchoredPosition = new Vector2(0, Mathf.LerpUnclamped(HiddenY, 0f, rise) * s);
+            critter.enabled = rise > 0.01f || dur > 0;   // nothing (e.g. a bomb's spark) can peek out while hidden
         }
 
         void OnRectTransformDimensionsChange()

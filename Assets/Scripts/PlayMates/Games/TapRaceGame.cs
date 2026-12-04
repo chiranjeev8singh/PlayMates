@@ -27,7 +27,7 @@ namespace PlayMates
                 counts = new TextMeshProUGUI[PlayerCount];
                 crowns = new RectTransform[PlayerCount];
             }
-            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 96 : 12);
+            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 112 : 12);
             float headerH = (Compact ? 64 : 76) + 14;
 
             var area = UI.Rect("ButtonArea", zone).Stretch(20, 20, 20, headerH + 10);
@@ -124,20 +124,16 @@ namespace PlayMates
             var p = new Painter(vh, color);
             var r = rectTransform.rect;
             float rx = r.width * 0.46f, ry = r.height * 0.36f;
-            float o = Mathf.Max(4, r.width * 0.022f);
             float depth = r.height * 0.12f;
             var baseC = new Vector2(r.center.x, r.center.y - depth * 0.5f);
-            // Housing ring.
-            p.OutlinedEllipse(baseC - new Vector2(0, depth * 0.35f), rx * 1.08f, ry * 1.12f, Palette.Darken(Palette.Cream, 0.25f), o);
-            // Cap: side (dark) then top face, which sinks with press.
+            // Flat, tone-on-tone: a dark socket ring, the cap's side, then its lighter top face.
+            p.Ellipse(baseC - new Vector2(0, depth * 0.35f), rx * 1.12f, ry * 1.16f, Palette.Darken(Fill, 0.3f));
             float sink = depth * 0.75f * press;
             var topC = new Vector2(r.center.x, r.center.y + depth * 0.5f - sink);
-            p.Ellipse(baseC, rx + o, ry + o, Palette.Ink);
-            p.Rect(new Rect(baseC.x - rx - o, baseC.y, (rx + o) * 2, topC.y - baseC.y), Palette.Ink);
-            p.Ellipse(topC, rx + o, ry + o, Palette.Ink);
-            p.Ellipse(baseC, rx, ry, Palette.Darken(Fill, 0.4f));
-            p.Rect(new Rect(baseC.x - rx, baseC.y, rx * 2, topC.y - baseC.y), Palette.Darken(Fill, 0.4f));
-            p.Ellipse(topC, rx, ry, Fill);
+            var side = Palette.Darken(Fill, 0.5f);
+            p.Ellipse(baseC, rx, ry, side);
+            p.Rect(new Rect(baseC.x - rx, baseC.y, rx * 2, topC.y - baseC.y), side);
+            p.Ellipse(topC, rx, ry, Palette.Lighten(Fill, 0.18f));
             p.Ellipse(topC + new Vector2(-rx * 0.3f, ry * 0.35f), rx * 0.42f, ry * 0.26f, new Color(1, 1, 1, 0.3f));
         }
     }

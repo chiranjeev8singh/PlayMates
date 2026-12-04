@@ -31,7 +31,7 @@ namespace PlayMates
                 lights = new ShapeGraphic[PlayerCount];
                 mainLabels = new TextMeshProUGUI[PlayerCount];
             }
-            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 96 : 12);
+            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 112 : 12);
             float headerH = (Compact ? 64 : 76) + 14;
 
             var body = UI.Rect("Body", zone).Stretch(16, 16, 16, headerH + 6);
@@ -53,7 +53,7 @@ namespace PlayMates
             float o = 4f;
             float cw = Mathf.Min(r.width, r.height / 2.6f);
             var box = new Rect(r.center.x - cw / 2, r.center.y - cw * 1.25f, cw, cw * 2.5f);
-            p.OutlinedRoundedRect(box, cw * 0.3f, Palette.Hex(0x3A2F66), o);
+            p.RoundedRect(box, cw * 0.3f, Palette.Ink);
             float lr = cw * 0.3f;
             var cols = new[] { Palette.Bad, Palette.Gold, Palette.Good };
             for (int k = 0; k < 3; k++)
@@ -155,8 +155,7 @@ namespace PlayMates
             for (int i = 0; i < PlayerCount; i++)
             {
                 var bd = Backdrops[i];
-                bd.Top = go ? Palette.Lighten(Palette.Good, 0.2f) : Palette.Darken(PlayerStyle.ZoneTop(i), 0.45f);
-                bd.Bottom = go ? Palette.Darken(Palette.Good, 0.15f) : Palette.Darken(PlayerStyle.ZoneBottom(i), 0.5f);
+                bd.Top = bd.Bottom = go ? Palette.Hex(0x3DBE7A) : PlayerStyle.Tone(i, 0.35f);
                 bd.Redraw();
             }
         }

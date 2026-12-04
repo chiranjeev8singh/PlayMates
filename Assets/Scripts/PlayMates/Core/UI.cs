@@ -89,7 +89,7 @@ namespace PlayMates
             var box = rt.gameObject.AddComponent<ChunkyBox>();
             box.Fill = fill;
             box.Radius = radius;
-            box.Depth = depth;
+            box.Depth = depth * 0.6f;   // flat style: a thin tone-on-tone lip
             box.raycastTarget = false;
             return box;
         }
@@ -105,7 +105,7 @@ namespace PlayMates
             box.raycastTarget = true;
             var press = box.gameObject.AddComponent<Pressable>();
             press.Box = box;
-            var holder = Rect("FaceArea", box.transform).Stretch(box.Outline, box.Outline + depth, box.Outline, box.Outline);
+            var holder = Rect("FaceArea", box.transform).Stretch(box.Outline, box.Outline + box.Depth, box.Outline, box.Outline);
             press.Content = Rect("Content", holder).Stretch();
             if (!string.IsNullOrEmpty(label))
                 Text(press.Content, label, fontSize, labelColor ?? Palette.Cream, TextLook.Outline, "Label");

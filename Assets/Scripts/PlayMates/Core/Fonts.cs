@@ -7,7 +7,7 @@ namespace PlayMates
     public enum TextLook
     {
         Plain,      // flat colour
-        Outline,    // thick ink outline + drop shadow: titles, scores, anything that must pop
+        Outline,    // bold display text with a soft drop shadow: titles, scores, anything that must pop
     }
 
     /// <summary>
@@ -43,18 +43,13 @@ namespace PlayMates
 
             plain = main.material;
 
-            outline = new Material(plain) { name = "LilitaOne Outline" };
-            outline.EnableKeyword(ShaderUtilities.Keyword_Outline);
-            outline.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.24f);
-            outline.SetColor(ShaderUtilities.ID_OutlineColor, Palette.Ink);
+            outline = new Material(plain) { name = "LilitaOne Shadow" };
             outline.EnableKeyword(ShaderUtilities.Keyword_Underlay);
-            outline.SetColor(ShaderUtilities.ID_UnderlayColor, Palette.A(Palette.Ink, 0.9f));
-            outline.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 0.15f);
-            outline.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, -0.75f);
-            outline.SetFloat(ShaderUtilities.ID_UnderlayDilate, 0.24f);
-            outline.SetFloat(ShaderUtilities.ID_UnderlaySoftness, 0.05f);
-            // Outline and underlay need room in the SDF; widen the face padding the shader samples.
-            outline.SetFloat(ShaderUtilities.ID_FaceDilate, 0.05f);
+            outline.SetColor(ShaderUtilities.ID_UnderlayColor, new Color(0.08f, 0.1f, 0.25f, 0.28f));
+            outline.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 0f);
+            outline.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, -0.55f);
+            outline.SetFloat(ShaderUtilities.ID_UnderlayDilate, 0.1f);
+            outline.SetFloat(ShaderUtilities.ID_UnderlaySoftness, 0.35f);
         }
     }
 }

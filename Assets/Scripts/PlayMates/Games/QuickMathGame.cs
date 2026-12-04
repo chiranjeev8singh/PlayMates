@@ -38,7 +38,7 @@ namespace PlayMates
                 cards = new ChunkyBox[PlayerCount];
             }
             Questions[i] = Make();
-            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 96 : 12);
+            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 112 : 12);
             float headerH = (Compact ? 64 : 76) + 14;
 
             var body = UI.Rect("Body", zone).Stretch(16, 18, 16, headerH + 10);

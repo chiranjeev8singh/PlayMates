@@ -12,10 +12,10 @@ namespace PlayMates
     {
         public Color Top = Palette.SkyTop, Bottom = Palette.SkyBottom;
         public Color RayColor = new Color(1, 1, 1, 0.08f);
-        public int Rays = 16;
-        public float SpinDegPerSec = 5f;
+        public int Rays = 0;
+        public float SpinDegPerSec = 0f;
         public Vector2 Pivot = new Vector2(0.5f, 0.66f);   // ray centre, fraction of the rect
-        public bool Dots = true;
+        public bool Dots = false;
         float angle;
 
         public static Backdrop Create(Transform parent, Color top, Color bottom, string name = "Backdrop")
@@ -30,7 +30,7 @@ namespace PlayMates
 
         void Update()
         {
-            if (SpinDegPerSec == 0) return;
+            if (SpinDegPerSec == 0 && !Dots) return;
             angle += SpinDegPerSec * Mathf.Deg2Rad * Time.unscaledDeltaTime;
             Redraw();
         }
@@ -44,7 +44,7 @@ namespace PlayMates
             var c = new Vector2(r.xMin + r.width * Pivot.x, r.yMin + r.height * Pivot.y);
             float reach = Mathf.Sqrt(r.width * r.width + r.height * r.height);
             float step = Mathf.PI * 2 / Rays;
-            for (int k = 0; k < Rays; k += 1)
+            for (int k = 0; k < Rays && Rays > 1; k += 1)
                 if (k % 2 == 0) p.Wedge(c, reach, angle + k * step, angle + (k + 1) * step, RayColor);
             if (Dots)
             {

@@ -16,8 +16,8 @@ namespace PlayMates
         [System.NonSerialized] public Color? LipColor;
         public float Radius = 26;
         public float Depth = 10;
-        public float Outline = 4;
-        public bool Highlight = true;
+        public float Outline = 0;
+        public bool Highlight = false;
         [Range(0, 1)] public float Press;
 
         public void SetFill(Color c) { Fill = c; Redraw(); }

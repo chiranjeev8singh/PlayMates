@@ -3,11 +3,11 @@ using UnityEngine;
 
 namespace PlayMates
 {
-    /// <summary>Vector drawings in the house style: everything gets a thick ink outline.</summary>
+    /// <summary>Vector drawings in the house style: flat shapes, no outlines (see Palette.LineScale).</summary>
     public static class Icons
     {
         public enum Critter { Mole, Golden, Bomb }
-        public enum Mood { Happy, Wow, Sad, Cool }
+        public enum Mood { Happy, Wow, Sad, Cool, Fierce }
 
         static Color Ink => Palette.Ink;
         static readonly Color White = Color.white;
@@ -16,11 +16,12 @@ namespace PlayMates
 
         /// <summary>Draws a critter whose head is centred on <paramref name="c"/> for a hole of height
         /// <paramref name="s"/>. The body continues downward, so clip it at the rim.</summary>
-        public static void PaintCritter(Painter p, Vector2 c, float s, Critter kind, bool hit, float time = 0, float bodyDepth = -1)
+        /// <paramref name="team"/>: colour of the hard hat (whose mole it is); null draws no hat.
+        public static void PaintCritter(Painter p, Vector2 c, float s, Critter kind, bool hit, float time = 0, float bodyDepth = -1, Color? team = null)
         {
             float r = s * 0.27f;
             float bd = bodyDepth < 0 ? s : bodyDepth;   // how far the body extends below the head centre
-            float o = Mathf.Max(2.5f, r * 0.09f);   // outline width
+            float o = Palette.Line(r * 0.09f);   // outline width
             if (kind == Critter.Bomb) { Bomb(p, c, r, o, hit, time); return; }
 
             bool golden = kind == Critter.Golden;
@@ -96,6 +97,20 @@ namespace PlayMates
             {
                 Crown(p, c + new Vector2(0, r * 0.86f), r * 0.95f, o);
             }
+            if (team.HasValue && !golden) HardHat(p, c, r, team.Value);
+        }
+
+        /// <summary>A rounded hard hat in a team colour, sitting on the head above the eyes.</summary>
+        static void HardHat(Painter p, Vector2 c, float r, Color col)
+        {
+            var baseC = c + new Vector2(0, r * 0.4f);
+            var dome = new List<Vector2>(Painter.EllipsePoints(baseC, r * 0.95f, r * 0.72f, 0, Mathf.PI, 22));
+            p.Polygon(dome, col, baseC + new Vector2(0, r * 0.3f));
+            // Ridge stripe and a soft highlight.
+            p.RoundedRect(new Rect(c.x - r * 0.12f, baseC.y, r * 0.24f, r * 0.7f), r * 0.1f, Palette.Darken(col, 0.18f));
+            p.Ellipse(baseC + new Vector2(-r * 0.45f, r * 0.42f), r * 0.16f, r * 0.09f, new Color(1, 1, 1, 0.45f));
+            // Brim.
+            p.RoundedRect(new Rect(c.x - r * 1.12f, baseC.y - r * 0.12f, r * 2.24f, r * 0.22f), r * 0.11f, Palette.Darken(col, 0.3f));
         }
 
         static void Bomb(Painter p, Vector2 c, float r, float o, bool hit, float time)
@@ -146,7 +161,7 @@ namespace PlayMates
             };
             var world = new List<Vector2>();
             foreach (var q in pts) world.Add(b + q * w);
-            p.Polyline(world, o * 2f, Ink, closed: true);
+            if (o * Palette.LineScale > 0) p.Polyline(world, o * 2f, Ink, closed: true);
             p.Polygon(world, fill ?? Palette.Gold, b + new Vector2(0, w * 0.15f));
             foreach (var tip in new[] { 1, 3, 5 }) p.OutlinedCircle(world[tip], w * 0.07f, Palette.Cream, o * 0.6f);
         }
@@ -156,7 +171,7 @@ namespace PlayMates
         {
             float s = Mathf.Min(rect.width, rect.height);
             var c = rect.center;
-            float r = s * 0.44f, o = Mathf.Max(2.5f, s * 0.05f);
+            float r = s * 0.44f, o = Palette.Line(s * 0.05f);
             p.OutlinedCircle(c, r, col, o);
             p.Ellipse(c + new Vector2(-r * 0.3f, r * 0.45f), r * 0.3f, r * 0.16f, new Color(1, 1, 1, 0.35f));   // shine
             foreach (float sx in new[] { -1f, 1f })
@@ -177,6 +192,9 @@ namespace PlayMates
                 if (blink < 0.6f) p.Circle(e + new Vector2(0, -r * 0.03f), r * 0.09f, Ink);
             }
             if (mood == Mood.Cool) p.Line(c + new Vector2(-r * 0.12f, r * 0.12f), c + new Vector2(r * 0.12f, r * 0.12f), r * 0.07f, Ink);
+            if (mood == Mood.Fierce)
+                foreach (float sx in new[] { -1f, 1f })   // slanted brows
+                    p.Line(c + new Vector2(sx * r * 0.52f, r * 0.42f), c + new Vector2(sx * r * 0.14f, r * 0.3f), r * 0.1f, Ink);
             // Cheeks.
             foreach (float sx in new[] { -1f, 1f })
                 p.Ellipse(c + new Vector2(sx * r * 0.62f, -r * 0.18f), r * 0.14f, r * 0.08f, new Color(1, 0.55f, 0.6f, 0.55f));
@@ -200,7 +218,7 @@ namespace PlayMates
         {
             float s = Mathf.Min(r.width, r.height);
             var c = r.center;
-            float o = Mathf.Max(2.5f, s * 0.045f);
+            float o = Palette.Line(s * 0.045f);
             Vector2 P(float x, float y) => c + new Vector2(x, y) * s;
             var gold = Palette.Gold;
             var dark = Palette.Darken(Palette.Gold, 0.3f);
@@ -221,7 +239,7 @@ namespace PlayMates
         {
             float s = Mathf.Min(r.width, r.height);
             var c = r.center;
-            float o = Mathf.Max(2.5f, s * 0.05f);
+            float o = Palette.Line(s * 0.05f);
             var col = rank switch { 0 => Palette.Gold, 1 => Palette.Hex(0xC9D3E6), 2 => Palette.Hex(0xE0915A), _ => Palette.Hex(0x8D86B5) };
             p.OutlinedCircle(c, s * 0.42f, col, o);
             p.Circle(c, s * 0.3f, Palette.Lighten(col, 0.3f));
@@ -233,19 +251,19 @@ namespace PlayMates
         {
             float s = Mathf.Min(r.width, r.height);
             var holeC = new Vector2(r.center.x, r.yMin + s * 0.2f);
-            p.OutlinedEllipse(holeC, s * 0.42f, s * 0.13f, Palette.Dirt, s * 0.03f);
+            p.Ellipse(holeC, s * 0.42f, s * 0.13f, Palette.Darken(Palette.Grass, 0.3f));
+            p.Ellipse(holeC, s * 0.34f, s * 0.09f, Palette.Darken(Palette.Grass, 0.55f));
             // Critter clipped by hand: draw head + short body, then the lip in front.
-            PaintCritter(p, new Vector2(r.center.x, holeC.y + s * 0.36f), s * 1.25f, Critter.Mole, false, 0, s * 0.36f);
-            var lip = Painter.EllipsePoints(holeC, s * 0.42f, s * 0.13f, Mathf.PI, Mathf.PI * 2, 24);
-            p.Polyline(lip, s * 0.07f, Palette.Ink);
-            p.Polyline(lip, s * 0.045f, Palette.DirtLight);
+            PaintCritter(p, new Vector2(r.center.x, holeC.y + s * 0.36f), s * 1.25f, Critter.Mole, false, 0, s * 0.36f, PlayerStyle.Color(0));
+            var lip = Painter.EllipsePoints(holeC, s * 0.38f, s * 0.11f, Mathf.PI, Mathf.PI * 2, 24);
+            p.Polyline(lip, s * 0.05f, Palette.Darken(Palette.Grass, 0.3f));
         }
 
         public static void TapCard(Painter p, Rect r)
         {
             float s = Mathf.Min(r.width, r.height);
             var c = r.center + new Vector2(0, s * 0.02f);
-            float o = s * 0.035f;
+            float o = Palette.Line(s * 0.035f);
             p.Annulus(c, s * 0.44f, s * 0.04f, new Color(1, 1, 1, 0.45f));
             p.Annulus(c, s * 0.34f, s * 0.05f, new Color(1, 1, 1, 0.7f));
             // A big red arcade button.
@@ -263,7 +281,7 @@ namespace PlayMates
             float s = Mathf.Min(r.width, r.height);
             var c = r.center;
             Vector2 P(float x, float y) => c + new Vector2(x, y) * s;
-            float o = s * 0.035f;
+            float o = Palette.Line(s * 0.035f);
             var bolt = new[] { P(0.1f, 0.48f), P(-0.26f, -0.04f), P(0.0f, -0.04f), P(-0.12f, -0.48f), P(0.28f, 0.08f), P(0.02f, 0.08f), P(0.2f, 0.48f) };
             p.Polyline(bolt, o * 2, Palette.Ink, closed: true);
             // Two convex halves make the zig-zag.
@@ -277,7 +295,7 @@ namespace PlayMates
         {
             float s = Mathf.Min(r.width, r.height);
             var c = r.center;
-            float o = s * 0.035f;
+            float o = Palette.Line(s * 0.035f);
             // Chalk-board tile with a plus and a times sign.
             var tile = new Rect(c.x - s * 0.4f, c.y - s * 0.32f, s * 0.8f, s * 0.64f);
             p.OutlinedRoundedRect(tile, s * 0.1f, Palette.Cream, o);
@@ -319,6 +337,16 @@ namespace PlayMates
             p.Line(P(0.3f, -0.12f), P(0.3f, 0.36f), s * 0.06f, Palette.Ink);
             p.Polygon(new[] { P(-0.09f, 0.3f), P(0.33f, 0.38f), P(0.33f, 0.24f), P(-0.09f, 0.16f) }, Palette.Ink);
             if (!on) p.Line(P(-0.34f, -0.34f), P(0.38f, 0.38f), s * 0.08f, Palette.Bad);
+        }
+
+        /// <summary>A rounded "back" chevron.</summary>
+        public static void Back(Painter p, Rect r, Color col)
+        {
+            var c = r.center;
+            float d = Mathf.Min(r.width, r.height) * 0.17f, w = Mathf.Min(r.width, r.height) * 0.11f;
+            p.Line(c + new Vector2(d * 0.5f, d * 1.1f), c + new Vector2(-d * 0.6f, 0), w, col);
+            p.Line(c + new Vector2(-d * 0.6f, 0), c + new Vector2(d * 0.5f, -d * 1.1f), w, col);
+            p.Circle(c + new Vector2(-d * 0.6f, 0), w / 2, col);
         }
 
         public static void Cross(Painter p, Rect r)

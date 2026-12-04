@@ -225,20 +225,20 @@ namespace PlayMates
         /// <paramref name="outline"/> in ink, then at normal size in its own colour.</summary>
         public void OutlinedCircle(Vector2 c, float r, Color fill, float outline, Color? ink = null)
         {
-            Circle(c, r + outline, ink ?? Palette.Ink);
+            if (outline * Palette.LineScale > 0) Circle(c, r + outline, ink ?? Palette.Ink);
             Circle(c, r, fill);
         }
 
         public void OutlinedEllipse(Vector2 c, float rx, float ry, Color fill, float outline, Color? ink = null)
         {
-            Ellipse(c, rx + outline, ry + outline, ink ?? Palette.Ink);
+            if (outline * Palette.LineScale > 0) Ellipse(c, rx + outline, ry + outline, ink ?? Palette.Ink);
             Ellipse(c, rx, ry, fill);
         }
 
         public void OutlinedRoundedRect(Rect r, float radius, Color fill, float outline, Color? ink = null)
         {
             var o = new Rect(r.x - outline, r.y - outline, r.width + outline * 2, r.height + outline * 2);
-            RoundedRect(o, radius + outline, ink ?? Palette.Ink);
+            if (outline * Palette.LineScale > 0) RoundedRect(o, radius + outline, ink ?? Palette.Ink);
             RoundedRect(r, radius, fill);
         }
     }

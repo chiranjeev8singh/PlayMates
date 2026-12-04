@@ -3,11 +3,12 @@ using UnityEngine;
 namespace PlayMates
 {
     // ── Art bible ────────────────────────────────────────────────────────────────────────────
-    // Style:   Candy-bright cartoon party. Chunky rounded shapes with thick plum outlines and a
-    //          darker "lip" under every surface, so things look like squishy toy buttons.
-    //          Spinning sunburst backdrops; everything bounces, nothing is still.
+    // Style:   Flat, soft and friendly. No outlines. Every surface is one solid colour; depth
+    //          comes from a darker tone of the same hue (tone-on-tone rings, pills, shadows).
+    //          Big rounded white type with a soft shadow. Calm backgrounds; the motion and the
+    //          gold stars are saved for feedback, so hits really pop.
     // Palette: below. Every colour in the app comes from here.
-    // Mood:    Sunny game-show stage: warm highlights on top faces, cool plum shadow underneath.
+    // Mood:    Bright playroom daylight: clean solid fields, gentle shade, no hard black.
     // ─────────────────────────────────────────────────────────────────────────────────────────
 
     public static class Palette
@@ -15,8 +16,10 @@ namespace PlayMates
         // Stage
         public static readonly Color SkyTop = Hex(0x5B3CF5);      // violet
         public static readonly Color SkyBottom = Hex(0x1FA2FF);   // sky blue
-        public static readonly Color Ink = Hex(0x24154D);         // outlines + text shadow (deep plum)
-        public static readonly Color Cream = Hex(0xFFF7E8);       // light text, button faces
+        public static readonly Color Ink = Hex(0x2D3561);         // dark text, eyes, icon strokes (deep navy)
+        public static readonly Color Cream = Hex(0xFFFFFF);       // light text, button faces
+        public static readonly Color Paper = Hex(0xEAF4FC);       // light screen backgrounds
+        public static readonly Color Muted = Hex(0x6B7393);       // secondary text on light backgrounds
         public static readonly Color Shade = new Color(0.14f, 0.08f, 0.30f, 0.55f);   // scrims, never pure black
 
         // Accents
@@ -44,7 +47,13 @@ namespace PlayMates
         public static Color Hex(uint rgb) =>
             new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 0xff);
 
-        public static Color Darken(Color c, float k = 0.28f) => Color.Lerp(c, Ink, k);
+        /// <summary>A darker tone of the same hue (tone-on-tone shading), not a mix towards grey.</summary>
+        public static Color Darken(Color c, float k = 0.28f) =>
+            Color.Lerp(c, new Color(c.r * 0.42f, c.g * 0.42f, c.b * 0.5f, c.a), k * 1.15f);
+
+        /// <summary>Outline thickness for icon drawings. The flat style draws no outlines.</summary>
+        public const float LineScale = 0f;
+        public static float Line(float w) => LineScale * Mathf.Max(2.5f, w);
         public static Color Lighten(Color c, float k = 0.35f) => Color.Lerp(c, Color.white, k);
         public static Color A(Color c, float a) => new Color(c.r, c.g, c.b, a);
     }
@@ -53,16 +62,18 @@ namespace PlayMates
     {
         static readonly Color[] Colors =
         {
-            Palette.Hex(0xFF4757),   // P1 cherry
-            Palette.Hex(0x2E86FF),   // P2 blue
-            Palette.Hex(0x2ED573),   // P3 green
-            Palette.Hex(0xFFB400),   // P4 sunflower
+            Palette.Hex(0xF25F5C),   // P1 coral
+            Palette.Hex(0x2D9CDB),   // P2 ocean
+            Palette.Hex(0x3DBE7A),   // P3 leaf
+            Palette.Hex(0xF5A623),   // P4 marigold
         };
 
         public static Color Color(int i) => Colors[i % Colors.Length];
         public static string Name(int i) => $"P{i + 1}";
         /// <summary>Backdrop colours for the player's zone: a light top fading into their colour.</summary>
-        public static Color ZoneTop(int i) => Palette.Lighten(Color(i), 0.25f);
-        public static Color ZoneBottom(int i) => Palette.Darken(Color(i), 0.18f);
+        public static Color ZoneTop(int i) => Color(i);
+        public static Color ZoneBottom(int i) => Color(i);
+        /// <summary>The darker tone used for shapes drawn on the player's zone (holes, pills).</summary>
+        public static Color Tone(int i, float k = 0.22f) => Palette.Darken(Color(i), k);
     }
 }

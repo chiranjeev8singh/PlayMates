@@ -16,7 +16,7 @@ namespace PlayMates
         /// <summary>The game cards currently shown (tests).</summary>
         public IReadOnlyList<Pressable> Cards => cards;
 
-        static readonly Color[] TitleColors = { Palette.Gold, Palette.Pink, Palette.Good, Palette.Hex(0x7FD8FF), Palette.Orange };
+        static readonly Color[] TitleColors = { PlayerStyle.Color(0), PlayerStyle.Color(3), PlayerStyle.Color(2), PlayerStyle.Color(1), Palette.Purple };
 
         readonly List<Pressable> segments = new List<Pressable>();
         readonly List<Pressable> cards = new List<Pressable>();
@@ -35,8 +35,8 @@ namespace PlayMates
 
         void Build(RectTransform root, int players)
         {
-            var bd = Backdrop.Create(root, Palette.SkyTop, Palette.SkyBottom);
-            bd.Pivot = new Vector2(0.5f, 0.86f);
+            Backdrop.Create(root, Palette.Paper, Palette.Paper);
+            UI.Shape(root, (p, r) => GameIntro.PaintBubbles(p, r, Palette.Darken(Palette.Paper, 0.06f)), "Bubbles");
             var ambient = UIParticles.Create(root, "Floaties");
             ambient.AmbientPerSecond = 2.2f;
 
@@ -58,7 +58,7 @@ namespace PlayMates
 
             BuildTitle(content);
 
-            var playersL = UI.Text(content, "How many players?", 38, Palette.Cream, TextLook.Outline, "PlayersLabel");
+            var playersL = UI.Text(content, "How many players?", 38, Palette.Ink, TextLook.Plain, "PlayersLabel");
             playersL.Layout(prefHeight: 52, flexHeight: 0);
 
             var seg = UI.Rect("PlayerPicker", content);
@@ -80,7 +80,7 @@ namespace PlayMates
                 segments.Add(b);
             }
 
-            var pickL = UI.Text(content, "Pick a game!", 38, Palette.Cream, TextLook.Outline, "GamesLabel");
+            var pickL = UI.Text(content, "Pick a game!", 38, Palette.Ink, TextLook.Plain, "GamesLabel");
             pickL.Layout(prefHeight: 52, flexHeight: 0);
 
             var scrollRT = UI.Rect("Scroll", content);
@@ -141,7 +141,7 @@ namespace PlayMates
                 Bob.On(rt, 8f, 1.6f, k * 0.11f, 5f);
                 StartCoroutine(DropIn(rt, 0.05f * k));
             }
-            var tag = UI.Text(content, "Party games for 1-4 players on one phone!", 28, Palette.A(Palette.Cream, 0.9f), TextLook.Plain, "Tagline");
+            var tag = UI.Text(content, "Party games for 1-4 players on one phone!", 28, Palette.Muted, TextLook.Plain, "Tagline");
             tag.Layout(prefHeight: 34, flexHeight: 0);
         }
 

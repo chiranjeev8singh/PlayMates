@@ -20,19 +20,22 @@ namespace PlayMates
         Pressable close;
         UIParticles fx;
 
-        public static GameHost Create(RectTransform parent, GameInfo info, int players)
+        public int Difficulty { get; private set; } = 1;
+
+        public static GameHost Create(RectTransform parent, GameInfo info, int players, int difficulty = 1)
         {
             var rt = UI.Rect("GameHost", parent).Stretch();
             var host = rt.gameObject.AddComponent<GameHost>();
             host.Info = info;
             host.PlayerCount = players;
+            host.Difficulty = difficulty;
             host.Build(rt);
             return host;
         }
 
         void Build(RectTransform root)
         {
-            UI.Box(root, Palette.Ink, 0, "Background");
+            UI.Box(root, Palette.Cream, 0, "Background");   // shows as thin white lines between zones
             area = UI.Rect("Area", root).Stretch();
             var safe = area.gameObject.AddComponent<SafeArea>();
             safe.Sides = false;
@@ -64,6 +67,7 @@ namespace PlayMates
             fx.Clear();
             var rt = UI.Rect(Info.Id, area).Stretch();
             Game = (MiniGame)rt.gameObject.AddComponent(Info.GameType);
+            Game.Difficulty = Difficulty;
             Game.Finished += OnFinished;
             Game.Init(PlayerCount);
             close.transform.parent.gameObject.SetActive(true);
@@ -110,14 +114,11 @@ namespace PlayMates
 
             var root = UI.Rect("Results", transform).Stretch();
             var heroColor = winner >= 0 ? PlayerStyle.Color(winner) : Palette.Purple;
-            var bd = Backdrop.Create(root, Palette.Lighten(heroColor, 0.15f), Palette.Darken(heroColor, 0.35f), "ResultsBackdrop");
-            bd.Rays = 18;
-            bd.RayColor = new Color(1, 1, 1, 0.12f);
-            bd.SpinDegPerSec = 10f;
-            bd.Pivot = new Vector2(0.5f, 0.74f);
+            Backdrop.Create(root, heroColor, heroColor, "ResultsBackdrop");
+            UI.Shape(root, (p, r) => GameIntro.PaintBubbles(p, r, Palette.Darken(heroColor, 0.12f)), "Bubbles");
             var safe = UI.Rect("Safe", root).Stretch();
             safe.gameObject.AddComponent<SafeArea>();
-            var content = UI.Rect("Content", safe).Stretch(30, 30, 30, 30);
+            var content = UI.Rect("Content", safe).Stretch(30, 30, 30, 150);   // sits nearer the middle
 
             // Hero: winner's face (or trophy) bouncing over the banner.
             var hero = UI.Rect("Hero", content);
@@ -127,7 +128,12 @@ namespace PlayMates
             if (winner >= 0)
             {
                 var face = UI.Rect("Face", hero).Stretch();
-                UI.Shape(face, (p, r) => Icons.Face(p, r, heroColor, Icons.Mood.Cool), "WinnerFace");
+                UI.Shape(face, (p, r) =>
+                {
+                    // White disc so a face in the winner's colour stands out on their background.
+                    p.Circle(r.center, Mathf.Min(r.width, r.height) * 0.5f, Palette.Cream);
+                    Icons.Face(p, new Rect(r.x + r.width * 0.08f, r.y + r.height * 0.08f, r.width * 0.84f, r.height * 0.84f), heroColor, Icons.Mood.Cool);
+                }, "WinnerFace");
                 var crown = UI.Rect("Crown", hero);
                 crown.anchorMin = crown.anchorMax = new Vector2(0.5f, 1f);
                 crown.sizeDelta = new Vector2(150, 110);
@@ -166,7 +172,7 @@ namespace PlayMates
             var countUps = new (TextMeshProUGUI label, int value)[n];
             if (n == 1)
             {
-                var big = UI.Text(rows, "0", 150, Palette.Gold, TextLook.Outline, "Score");
+                var big = UI.Text(rows, "0", 150, heroColor, TextLook.Outline, "Score");
                 big.rectTransform.Stretch(0, 60, 0, 0);
                 countUps[0] = (big, scores[0]);
                 var bestL = UI.Text(rows, $"Best: {bestEver}", 40, Palette.Ink, TextLook.Plain, "Best");
@@ -214,12 +220,12 @@ namespace PlayMates
                     int wins = app != null ? app.SessionWins[i] : 0;
                     if (wins > 0)
                     {
-                        var winsL = UI.Text(row, $"{wins} win{(wins == 1 ? "" : "s")}", 26, Palette.Darken(Palette.Cream, 0.45f), TextLook.Plain, "Wins");
+                        var winsL = UI.Text(row, $"{wins} win{(wins == 1 ? "" : "s")}", 26, Palette.Muted, TextLook.Plain, "Wins");
                         winsL.alignment = TextAlignmentOptions.Left;
                         winsL.rectTransform.Stretch(268, 0, 0, 0);
                     }
 
-                    var score = UI.Text(row, "0", 58, Palette.Gold, TextLook.Outline, "Score");
+                    var score = UI.Text(row, "0", 58, PlayerStyle.Color(i), TextLook.Outline, "Score");
                     score.alignment = TextAlignmentOptions.Right;
                     score.rectTransform.Stretch(0, 0, 8, 0);
                     countUps[pos] = (score, scores[i]);

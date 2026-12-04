@@ -41,7 +41,7 @@ namespace PlayMates
 
             // The scene's camera only clears behind the UI; tint it so no default colour ever shows.
             var cam = Camera.main;
-            if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Ink; }
+            if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Paper; }
 
             Sfx.Init(gameObject);
 
@@ -89,15 +89,26 @@ namespace PlayMates
             {
                 PlayerCount = players;
                 PlayerPrefs.SetInt("pm.players", players);
-                Go(() => ShowGame(game));
+                Go(() => ShowIntro(game));
             };
             Swap(home);
         }
 
-        public void ShowGame(GameInfo game)
+        /// <summary>The rules + difficulty screen shown before a game starts.</summary>
+        public void ShowIntro(GameInfo game)
+        {
+            var intro = GameIntro.Create(screens, game, PlayerCount);
+            intro.Back += () => Go(ShowHome);
+            intro.Play += difficulty => Go(() => ShowGame(game, difficulty));
+            Swap(intro);
+        }
+
+        public void ShowGame(GameInfo game) => ShowGame(game, PlayerPrefs.GetInt($"pm.diff.{game.Id}", 1));
+
+        public void ShowGame(GameInfo game, int difficulty)
         {
             if (winsForCount != PlayerCount) { SessionWins = new int[4]; winsForCount = PlayerCount; }
-            var host = GameHost.Create(screens, game, PlayerCount);
+            var host = GameHost.Create(screens, game, PlayerCount, difficulty);
             host.Closed += () => Go(ShowHome);
             Swap(host);
         }
