@@ -31,11 +31,11 @@ namespace PlayMates
             if (golden && !hit)
             {
                 // Soft glow + rotating sparkle rays behind the golden mole.
-                p.Circle(c, r * 1.55f, Palette.A(Palette.Gold, 0.25f));
+                p.Circle(c, r * (bd <= 0 ? 1.2f : 1.55f), Palette.A(Palette.Gold, 0.25f));
                 for (int k = 0; k < 4; k++)
                 {
                     float a = time * 2f + k * Mathf.PI / 2;
-                    p.Star(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r * 1.45f, r * 0.2f, r * 0.07f, Palette.Cream, 4, a);
+                    p.Star(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r * (bd <= 0 ? 1.15f : 1.45f), r * 0.2f, r * 0.07f, Palette.Cream, 4, a);
                 }
             }
 
@@ -98,6 +98,16 @@ namespace PlayMates
                 Crown(p, c + new Vector2(0, r * 0.86f), r * 0.95f, o);
             }
             if (team.HasValue && !golden) HardHat(p, c, r, team.Value);
+        }
+
+        /// <summary>
+        /// A critter seen popping out of a round hole from above: just the round head (no body),
+        /// sized so the whole thing, hat and ears included, fits in a circle of <paramref name="radius"/>.
+        /// </summary>
+        public static void PaintCritterRound(Painter p, Vector2 c, float radius, Critter kind, bool hit, float time, Color? team)
+        {
+            float r = radius * 0.86f;   // head radius; ears, hat and crown stay inside the radius
+            PaintCritter(p, c - new Vector2(0, r * 0.1f), r / 0.27f, kind, hit, time, 0, team);
         }
 
         /// <summary>A rounded hard hat in a team colour, sitting on the head above the eyes.</summary>
@@ -250,13 +260,13 @@ namespace PlayMates
         public static void MoleCard(Painter p, Rect r)
         {
             float s = Mathf.Min(r.width, r.height);
-            var holeC = new Vector2(r.center.x, r.yMin + s * 0.2f);
-            p.Ellipse(holeC, s * 0.42f, s * 0.13f, Palette.Darken(Palette.Grass, 0.3f));
-            p.Ellipse(holeC, s * 0.34f, s * 0.09f, Palette.Darken(Palette.Grass, 0.55f));
-            // Critter clipped by hand: draw head + short body, then the lip in front.
-            PaintCritter(p, new Vector2(r.center.x, holeC.y + s * 0.36f), s * 1.25f, Critter.Mole, false, 0, s * 0.36f, PlayerStyle.Color(0));
-            var lip = Painter.EllipsePoints(holeC, s * 0.38f, s * 0.11f, Mathf.PI, Mathf.PI * 2, 24);
-            p.Polyline(lip, s * 0.05f, Palette.Darken(Palette.Grass, 0.3f));
+            var c = r.center;
+            float R = s * 0.44f;
+            var ground = Palette.Grass;
+            p.Circle(c, R * 1.16f, Palette.A(Palette.Darken(ground, 0.25f), 0.3f));
+            p.Circle(c, R, Palette.Darken(ground, 0.34f));
+            p.Circle(c, R * 0.85f, Palette.Darken(ground, 0.14f));
+            PaintCritterRound(p, c, R * 0.86f, Critter.Mole, false, 0, PlayerStyle.Color(0));
         }
 
         public static void TapCard(Painter p, Rect r)

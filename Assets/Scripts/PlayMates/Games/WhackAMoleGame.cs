@@ -26,6 +26,15 @@ namespace PlayMates
         float acc;
         int lastSecond = -1;
 
+        // Hole centres as fractions of the board (x right, y up), row by row from the top.
+        static readonly Vector2[] Spots =
+        {
+            new Vector2(0.17f, 0.84f), new Vector2(0.50f, 0.79f), new Vector2(0.83f, 0.86f),
+            new Vector2(0.18f, 0.49f), new Vector2(0.52f, 0.47f), new Vector2(0.84f, 0.53f),
+            new Vector2(0.20f, 0.15f), new Vector2(0.53f, 0.18f), new Vector2(0.83f, 0.14f),
+        };
+        static readonly Vector2 HoleHalf = new Vector2(0.135f, 0.13f);
+
         public static int Points(Icons.Critter k, int team, int player) => k switch
         {
             Icons.Critter.Golden => 3,
@@ -53,18 +62,16 @@ namespace PlayMates
             var boardRT = UI.Rect("Board", area);
             var fitter = boardRT.gameObject.AddComponent<UnityEngine.UI.AspectRatioFitter>();
             fitter.aspectMode = UnityEngine.UI.AspectRatioFitter.AspectMode.FitInParent;
-            fitter.aspectRatio = PlayerCount == 1 ? 0.7f : 0.95f;
+            fitter.aspectRatio = PlayerCount == 1 ? 0.75f : Compact ? 0.62f : 1.05f;
             var ground = PlayerStyle.Color(i);
 
+            // Loosely scattered round holes (same spots on every board, so it stays fair).
             var holes = new HoleView[9];
             for (int h = 0; h < 9; h++)
             {
-                int col = h % 3, row = h / 3;   // row 0 = top
-                // Holes 0.28 wide on a 0.32 pitch; each row nudged sideways so they don't line up.
-                float x0 = col * 0.32f + (row == 1 ? 0.08f : row == 2 ? 0.04f : 0f);
+                var at = Spots[h];
                 holes[h] = HoleView.Create(boardRT, ground);
-                ((RectTransform)holes[h].transform).Anchor(
-                    new Vector2(x0, (2 - row) / 3f), new Vector2(x0 + 0.28f, (3 - row) / 3f), 2);
+                ((RectTransform)holes[h].transform).Anchor(at - HoleHalf, at + HoleHalf);
             }
             Boards[i] = holes;
         }
