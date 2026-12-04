@@ -65,14 +65,16 @@ namespace PlayMates
             return g;
         }
 
-        public static TextMeshProUGUI Text(Transform parent, string text, float size, Color? color = null, bool bold = false, string name = "Text")
+        public static TextMeshProUGUI Text(Transform parent, string text, float size, Color? color = null, TextLook look = TextLook.Plain, string name = "Text")
         {
             var rt = Rect(name, parent).Stretch();
             var t = rt.gameObject.AddComponent<TextMeshProUGUI>();
+            t.font = Fonts.Main;
+            t.fontSharedMaterial = Fonts.Get(look);
             t.text = text;
             t.fontSize = size;
-            t.color = color ?? Color.white;
-            t.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
+            t.color = color ?? Palette.Cream;
+            t.fontStyle = FontStyles.Normal;
             t.alignment = TextAlignmentOptions.Center;
             t.textWrappingMode = TextWrappingModes.NoWrap;
             t.overflowMode = TextOverflowModes.Overflow;
@@ -80,33 +82,36 @@ namespace PlayMates
             return t;
         }
 
-        public static TextMeshProUGUI Outlined(this TextMeshProUGUI t, float width = 0.2f)
+        /// <summary>A ChunkyBox filling <paramref name="parent"/> (or a new child rect).</summary>
+        public static ChunkyBox Chunky(Transform parent, Color fill, float radius = 26, float depth = 10, string name = "Chunky")
         {
-            t.outlineWidth = width;
-            t.outlineColor = new Color32(0, 0, 0, 190);
-            return t;
+            var rt = Rect(name, parent).Stretch();
+            var box = rt.gameObject.AddComponent<ChunkyBox>();
+            box.Fill = fill;
+            box.Radius = radius;
+            box.Depth = depth;
+            box.raycastTarget = false;
+            return box;
         }
 
-        public static Button Button(Transform parent, string label, Color fill, float radius, float fontSize, string name = "Button")
+        /// <summary>
+        /// A chunky toy button. Put labels/icons under the returned Pressable's Content: it is
+        /// inset to the button's top face and rides down with it when pressed.
+        /// </summary>
+        public static Pressable Button(Transform parent, string label, Color fill, float fontSize = 34,
+            float radius = 26, float depth = 10, string name = "Button", Color? labelColor = null)
         {
-            var box = Box(parent, fill, radius, name);
+            var box = Chunky(parent, fill, radius, depth, name);
             box.raycastTarget = true;
-            var b = box.gameObject.AddComponent<Button>();
-            b.targetGraphic = box;
-            var colors = b.colors;
-            colors.normalColor = Color.white;
-            colors.highlightedColor = Color.white;
-            colors.selectedColor = Color.white;
-            colors.pressedColor = new Color(0.75f, 0.75f, 0.75f);
-            colors.fadeDuration = 0.06f;
-            b.colors = colors;
-            b.navigation = new Navigation { mode = Navigation.Mode.None };
+            var press = box.gameObject.AddComponent<Pressable>();
+            press.Box = box;
+            var holder = Rect("FaceArea", box.transform).Stretch(box.Outline, box.Outline + depth, box.Outline, box.Outline);
+            press.Content = Rect("Content", holder).Stretch();
             if (!string.IsNullOrEmpty(label))
-                Text(box.transform, label, fontSize, Color.white, true, "Label");
-            return b;
+                Text(press.Content, label, fontSize, labelColor ?? Palette.Cream, TextLook.Outline, "Label");
+            return press;
         }
 
-        /// <summary>Add a LayoutElement with fixed preferred sizes (-1 = don't care).</summary>
         /// <summary>
         /// Clip children to this rect with a stencil Mask. Use this instead of RectMask2D anywhere
         /// that may sit inside a 180°-rotated player zone: RectMask2D builds its clip rect from
@@ -120,6 +125,7 @@ namespace PlayMates
             rt.gameObject.AddComponent<Mask>().showMaskGraphic = false;
         }
 
+        /// <summary>Add a LayoutElement with fixed preferred sizes (-1 = don't care).</summary>
         public static LayoutElement Layout(this Component c, float prefWidth = -1, float prefHeight = -1, float flexWidth = -1, float flexHeight = -1)
         {
             if (!c.TryGetComponent<LayoutElement>(out var le)) le = c.gameObject.AddComponent<LayoutElement>();

@@ -1,130 +1,332 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PlayMates
 {
-    /// <summary>Vector drawings shared by the cards, the results screen and Whack-a-Mole.</summary>
+    /// <summary>Vector drawings in the house style: everything gets a thick ink outline.</summary>
     public static class Icons
     {
         public enum Critter { Mole, Golden, Bomb }
+        public enum Mood { Happy, Wow, Sad, Cool }
 
-        static readonly Color Ink = Color.black;
-        static readonly Color MoleBody = new Color(0.55f, 0.36f, 0.2f);
-        static readonly Color GoldBody = new Color(1f, 0.78f, 0.2f);
-        static readonly Color Crown = new Color32(0xff, 0xd2, 0x1f, 0xff);
-        static readonly Color CrownEdge = new Color32(0xb8, 0x86, 0x0b, 0xff);
-        static readonly Color Orange = new Color32(0xff, 0x7a, 0x00, 0xff);
-        static readonly Color Spark = new Color32(0xff, 0xe1, 0x4d, 0xff);
+        static Color Ink => Palette.Ink;
+        static readonly Color White = Color.white;
 
-        /// <summary>Draws a critter centred on <paramref name="c"/> for a hole of size <paramref name="s"/>.
-        /// The body continues downward, so clip it at the rim.</summary>
-        public static void PaintCritter(Painter p, Vector2 c, float s, Critter kind, bool hit)
+        // ── Whack-a-Mole critters ────────────────────────────────────────────────────────
+
+        /// <summary>Draws a critter whose head is centred on <paramref name="c"/> for a hole of height
+        /// <paramref name="s"/>. The body continues downward, so clip it at the rim.</summary>
+        public static void PaintCritter(Painter p, Vector2 c, float s, Critter kind, bool hit, float time = 0, float bodyDepth = -1)
         {
             float r = s * 0.27f;
-            if (kind == Critter.Bomb)
-            {
-                if (hit)
-                {
-                    p.Star(c, r * 1.25f, r * 0.55f, Orange);
-                    p.Star(c, r * 0.8f, r * 0.35f, Spark);
-                    return;
-                }
-                p.Circle(c, r * 0.9f, new Color(0.12f, 0.12f, 0.14f));
-                p.Circle(c + new Vector2(-r * 0.32f, r * 0.32f), r * 0.2f, new Color(1, 1, 1, 0.25f));
-                p.Rect(new Rect(c.x - r * 0.2f, c.y + r * 0.83f, r * 0.4f, r * 0.22f), new Color(0.32f, 0.32f, 0.35f));
-                p.Line(c + new Vector2(0, r * 1.05f), c + new Vector2(r * 0.35f, r * 1.38f), r * 0.09f, new Color(0.85f, 0.75f, 0.55f));
-                p.Circle(c + new Vector2(r * 0.4f, r * 1.43f), r * 0.15f, Orange);
-                p.Circle(c + new Vector2(r * 0.4f, r * 1.43f), r * 0.07f, Spark);
-                return;
-            }
+            float bd = bodyDepth < 0 ? s : bodyDepth;   // how far the body extends below the head centre
+            float o = Mathf.Max(2.5f, r * 0.09f);   // outline width
+            if (kind == Critter.Bomb) { Bomb(p, c, r, o, hit, time); return; }
 
             bool golden = kind == Critter.Golden;
-            var body = golden ? GoldBody : MoleBody;
-            if (golden && !hit) p.Circle(c, r * 1.4f, new Color(1, 0.9f, 0.3f, 0.3f));
-            p.Rect(new Rect(c.x - r, c.y - s, 2 * r, s), body);       // body continues into the hole
+            var body = golden ? Palette.Gold : Palette.MoleBody;
+            var belly = golden ? Palette.Hex(0xFFF0B0) : Palette.MoleBelly;
+
+            if (golden && !hit)
+            {
+                // Soft glow + rotating sparkle rays behind the golden mole.
+                p.Circle(c, r * 1.55f, Palette.A(Palette.Gold, 0.25f));
+                for (int k = 0; k < 4; k++)
+                {
+                    float a = time * 2f + k * Mathf.PI / 2;
+                    p.Star(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r * 1.45f, r * 0.2f, r * 0.07f, Palette.Cream, 4, a);
+                }
+            }
+
+            // Ears (behind the head).
+            foreach (float sx in new[] { -1f, 1f })
+                p.OutlinedCircle(c + new Vector2(sx * r * 0.72f, r * 0.68f), r * 0.24f, body, o);
+            // Body column + head, outlined.
+            p.Rect(new Rect(c.x - r - o, c.y - bd, 2 * (r + o), bd), Ink);
+            p.Circle(c, r + o, Ink);
+            p.Rect(new Rect(c.x - r, c.y - bd, 2 * r, bd), body);
             p.Circle(c, r, body);
-            p.Ellipse(c + new Vector2(0, -r * 0.38f), r * 0.52f, r * 0.36f, Color.Lerp(body, Color.white, 0.35f));
-            p.Circle(c + new Vector2(0, -r * 0.16f), r * 0.14f, new Color(0.95f, 0.45f, 0.55f));   // nose
-            p.Rect(new Rect(c.x - r * 0.09f, c.y - r * 0.5f, r * 0.18f, r * 0.16f), Color.white); // teeth
+            foreach (float sx in new[] { -1f, 1f })
+                p.Circle(c + new Vector2(sx * r * 0.72f, r * 0.68f), r * 0.11f, Palette.Nose);   // inner ear
+
+            // Belly / muzzle patch.
+            p.Ellipse(c + new Vector2(0, -r * 0.42f), r * 0.6f, r * 0.42f, belly);
+            if (bd > r * 0.42f) p.Rect(new Rect(c.x - r * 0.55f, c.y - bd, r * 1.1f, bd - r * 0.42f), belly);
+
+            // Cheeks.
+            foreach (float sx in new[] { -1f, 1f })
+                p.Ellipse(c + new Vector2(sx * r * 0.62f, -r * 0.2f), r * 0.16f, r * 0.1f, Palette.A(Palette.Nose, 0.7f));
+
+            // Eyes.
             foreach (float sx in new[] { -1f, 1f })
             {
-                var e = c + new Vector2(sx * r * 0.4f, r * 0.22f);
+                var e = c + new Vector2(sx * r * 0.36f, r * 0.2f);
                 if (hit)
                 {
-                    float d = r * 0.12f;
+                    float d = r * 0.13f;
                     p.Line(e + new Vector2(-d, d), e + new Vector2(d, -d), r * 0.09f, Ink);
                     p.Line(e + new Vector2(-d, -d), e + new Vector2(d, d), r * 0.09f, Ink);
                 }
                 else
                 {
-                    p.Circle(e, r * 0.13f, Ink);
-                    p.Circle(e + new Vector2(r * 0.04f, r * 0.04f), r * 0.045f, Color.white);
+                    p.OutlinedEllipse(e, r * 0.17f, r * 0.2f, White, o * 0.6f);
+                    p.Circle(e + new Vector2(sx * r * 0.03f, -r * 0.03f), r * 0.1f, Ink);
+                    p.Circle(e + new Vector2(sx * r * 0.03f + r * 0.04f, r * 0.03f), r * 0.04f, White);
                 }
             }
-            if (golden && !hit)
+
+            // Nose + teeth.
+            p.OutlinedEllipse(c + new Vector2(0, -r * 0.2f), r * 0.15f, r * 0.11f, Palette.Nose, o * 0.6f);
+            p.Rect(new Rect(c.x - r * 0.12f - o * 0.5f, c.y - r * 0.56f - o * 0.5f, r * 0.24f + o, r * 0.2f + o * 0.5f), Ink);
+            p.Rect(new Rect(c.x - r * 0.12f, c.y - r * 0.56f, r * 0.11f, r * 0.2f), White);
+            p.Rect(new Rect(c.x + r * 0.01f, c.y - r * 0.56f, r * 0.11f, r * 0.2f), White);
+
+            if (hit)
             {
-                var b = c + new Vector2(0, r * 0.82f);
-                var crown = new[]
+                // Dizzy stars orbiting the head.
+                for (int k = 0; k < 3; k++)
                 {
-                    new Vector2(-0.5f, 0), new Vector2(-0.55f, 0.5f), new Vector2(-0.25f, 0.22f), new Vector2(0, 0.6f),
-                    new Vector2(0.25f, 0.22f), new Vector2(0.55f, 0.5f), new Vector2(0.5f, 0),
-                };
-                for (int i = 0; i < crown.Length; i++) crown[i] = b + crown[i] * r;
-                p.Polygon(crown, Crown, b + new Vector2(0, r * 0.1f));
-                p.Polyline(crown, r * 0.06f, CrownEdge, closed: true);
+                    float a = time * 6f + k * Mathf.PI * 2 / 3;
+                    var sp = c + new Vector2(Mathf.Cos(a) * r * 0.95f, r * 1.05f + Mathf.Sin(a) * r * 0.22f);
+                    p.Star(sp, r * 0.2f + o * 0.6f, r * 0.09f + o * 0.3f, Ink, 5, a);
+                    p.Star(sp, r * 0.2f, r * 0.09f, Palette.Gold, 5, a);
+                }
+            }
+            else if (golden)
+            {
+                Crown(p, c + new Vector2(0, r * 0.86f), r * 0.95f, o);
             }
         }
 
-        // --- Card icons: drawn into the given rect -----------------------------------
-
-        public static void Mole(Painter p, Rect r)
+        static void Bomb(Painter p, Vector2 c, float r, float o, bool hit, float time)
         {
-            float s = Mathf.Min(r.width, r.height) * 1.6f;
-            // Hole + mole clipped by drawing the mole first and the lip/dirt in front.
-            p.Ellipse(new Vector2(r.center.x, r.yMin + s * 0.08f), s * 0.36f, s * 0.11f, new Color(0.22f, 0.13f, 0.07f));
-            float rr = s * 0.27f * 0.75f;
-            var moleC = new Vector2(r.center.x, r.yMin + s * 0.08f + rr * 1.15f);
-            p.Rect(new Rect(moleC.x - rr, r.yMin + s * 0.08f, 2 * rr, rr * 1.15f), MoleBody);
-            p.Circle(moleC, rr, MoleBody);
-            p.Ellipse(moleC + new Vector2(0, -rr * 0.38f), rr * 0.52f, rr * 0.36f, Color.Lerp(MoleBody, Color.white, 0.35f));
-            p.Circle(moleC + new Vector2(0, -rr * 0.16f), rr * 0.14f, new Color(0.95f, 0.45f, 0.55f));
-            p.Circle(moleC + new Vector2(-rr * 0.4f, rr * 0.22f), rr * 0.13f, Ink);
-            p.Circle(moleC + new Vector2(rr * 0.4f, rr * 0.22f), rr * 0.13f, Ink);
-            var lip = Painter.EllipsePoints(new Vector2(r.center.x, r.yMin + s * 0.08f), s * 0.36f, s * 0.11f, Mathf.PI, Mathf.PI * 2, 24);
-            p.Polyline(lip, s * 0.045f, new Color(0.5f, 0.33f, 0.17f));
+            if (hit)
+            {
+                p.Star(c, r * 1.5f + o, r * 0.7f + o, Ink, 10, time);
+                p.Star(c, r * 1.5f, r * 0.7f, Palette.Orange, 10, time);
+                p.Star(c, r * 0.95f, r * 0.45f, Palette.Gold, 8, -time);
+                return;
+            }
+            float br = r * 0.95f;
+            // Fuse first (behind the cap).
+            var f0 = c + new Vector2(0, br * 1.05f);
+            var f1 = c + new Vector2(br * 0.25f, br * 1.38f);
+            var f2 = c + new Vector2(br * 0.5f, br * 1.42f);
+            p.Polyline(new[] { f0, f1, f2 }, br * 0.12f + o, Ink);
+            p.Polyline(new[] { f0, f1, f2 }, br * 0.12f, Palette.Fuse);
+            // Body.
+            p.OutlinedCircle(c, br, Palette.BombBody, o);
+            p.Ellipse(c + new Vector2(-br * 0.35f, br * 0.38f), br * 0.26f, br * 0.18f, new Color(1, 1, 1, 0.35f));
+            p.Circle(c + new Vector2(-br * 0.12f, br * 0.58f), br * 0.07f, new Color(1, 1, 1, 0.35f));
+            // Cap.
+            p.OutlinedRoundedRect(new Rect(c.x - br * 0.24f, c.y + br * 0.82f, br * 0.48f, br * 0.26f), br * 0.06f, Palette.Hex(0x5A5470), o * 0.8f);
+            // Angry little eyes so the bomb reads as a "bad guy".
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                var e = c + new Vector2(sx * br * 0.32f, -br * 0.05f);
+                p.Circle(e, br * 0.15f, White);
+                p.Circle(e + new Vector2(sx * -br * 0.03f, -br * 0.02f), br * 0.08f, Ink);
+                p.Line(e + new Vector2(-sx * br * 0.2f, br * 0.24f), e + new Vector2(sx * br * 0.14f, br * 0.12f), br * 0.07f, Ink);
+            }
+            // Flickering spark.
+            float flick = 0.8f + 0.25f * Mathf.Sin(time * 40f);
+            p.Star(f2, br * 0.32f * flick, br * 0.12f, Palette.Orange, 6, time * 9f);
+            p.Star(f2, br * 0.18f * flick, br * 0.07f, Palette.Gold, 6, -time * 9f);
         }
 
-        public static void Tap(Painter p, Rect r)
+        // ── Small icons ──────────────────────────────────────────────────────────────────
+
+        public static void Crown(Painter p, Vector2 baseCenter, float w, float o, Color? fill = null)
         {
-            float s = Mathf.Min(r.width, r.height);
-            var c = r.center;
-            p.Ring(c, s * 0.42f, s * 0.05f, new Color(1, 1, 1, 0.35f));
-            p.Ring(c, s * 0.29f, s * 0.06f, new Color(1, 1, 1, 0.7f));
-            p.Circle(c, s * 0.15f, Color.white);
+            var b = baseCenter;
+            var pts = new[]
+            {
+                new Vector2(-0.5f, 0), new Vector2(-0.58f, 0.55f), new Vector2(-0.26f, 0.26f), new Vector2(0, 0.66f),
+                new Vector2(0.26f, 0.26f), new Vector2(0.58f, 0.55f), new Vector2(0.5f, 0),
+            };
+            var world = new List<Vector2>();
+            foreach (var q in pts) world.Add(b + q * w);
+            p.Polyline(world, o * 2f, Ink, closed: true);
+            p.Polygon(world, fill ?? Palette.Gold, b + new Vector2(0, w * 0.15f));
+            foreach (var tip in new[] { 1, 3, 5 }) p.OutlinedCircle(world[tip], w * 0.07f, Palette.Cream, o * 0.6f);
         }
 
-        public static void Bolt(Painter p, Rect r)
+        /// <summary>A round player avatar: a blob in the player's colour with a face.</summary>
+        public static void Face(Painter p, Rect rect, Color col, Mood mood = Mood.Happy, float blink = 0)
         {
-            float s = Mathf.Min(r.width, r.height);
-            var c = r.center;
-            Vector2 P(float x, float y) => c + new Vector2(x, y) * s;
-            var col = new Color32(0xff, 0xd6, 0x0a, 0xff);
-            // Two convex pieces make the zig-zag.
-            p.Polygon(new[] { P(0.12f, 0.48f), P(-0.26f, -0.02f), P(0.04f, -0.02f), P(0.2f, 0.48f) }, col);
-            p.Polygon(new[] { P(-0.04f, 0.06f), P(0.26f, 0.06f), P(-0.12f, -0.48f) }, col);
+            float s = Mathf.Min(rect.width, rect.height);
+            var c = rect.center;
+            float r = s * 0.44f, o = Mathf.Max(2.5f, s * 0.05f);
+            p.OutlinedCircle(c, r, col, o);
+            p.Ellipse(c + new Vector2(-r * 0.3f, r * 0.45f), r * 0.3f, r * 0.16f, new Color(1, 1, 1, 0.35f));   // shine
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                var e = c + new Vector2(sx * r * 0.33f, r * 0.12f);
+                if (mood == Mood.Cool)
+                {
+                    p.RoundedRect(new Rect(e.x - r * 0.24f, e.y - r * 0.12f, r * 0.48f, r * 0.24f), r * 0.08f, Ink);
+                    continue;
+                }
+                if (mood == Mood.Sad)
+                {
+                    p.Line(e + new Vector2(-r * 0.12f, -r * 0.02f), e + new Vector2(r * 0.12f, r * 0.02f * -sx), r * 0.08f, Ink);
+                    continue;
+                }
+                float eh = Mathf.Lerp(r * 0.2f, r * 0.03f, blink);
+                p.Ellipse(e, r * 0.16f, eh, White);
+                if (blink < 0.6f) p.Circle(e + new Vector2(0, -r * 0.03f), r * 0.09f, Ink);
+            }
+            if (mood == Mood.Cool) p.Line(c + new Vector2(-r * 0.12f, r * 0.12f), c + new Vector2(r * 0.12f, r * 0.12f), r * 0.07f, Ink);
+            // Cheeks.
+            foreach (float sx in new[] { -1f, 1f })
+                p.Ellipse(c + new Vector2(sx * r * 0.62f, -r * 0.18f), r * 0.14f, r * 0.08f, new Color(1, 0.55f, 0.6f, 0.55f));
+            // Mouth.
+            if (mood == Mood.Wow)
+                p.OutlinedEllipse(c + new Vector2(0, -r * 0.36f), r * 0.16f, r * 0.2f, Palette.Hex(0x8C2340), o * 0.5f);
+            else
+            {
+                float curve = mood == Mood.Sad ? -1f : 1f;
+                var mouth = new List<Vector2>();
+                for (int k = 0; k <= 10; k++)
+                {
+                    float x = Mathf.Lerp(-0.28f, 0.28f, k / 10f);
+                    mouth.Add(c + new Vector2(x * r, (-0.3f - curve * (0.08f - x * x)) * r - (mood == Mood.Sad ? r * 0.12f : 0)));
+                }
+                p.Polyline(mouth, r * 0.09f, Ink);
+            }
         }
 
         public static void Trophy(Painter p, Rect r)
         {
             float s = Mathf.Min(r.width, r.height);
             var c = r.center;
+            float o = Mathf.Max(2.5f, s * 0.045f);
             Vector2 P(float x, float y) => c + new Vector2(x, y) * s;
-            var gold = new Color32(0xff, 0xc8, 0x1e, 0xff);
-            var dark = new Color32(0xc8, 0x8a, 0x00, 0xff);
-            p.Ring(P(-0.27f, 0.18f), s * 0.11f, s * 0.06f, dark);
-            p.Ring(P(0.27f, 0.18f), s * 0.11f, s * 0.06f, dark);
-            p.Polygon(new[] { P(-0.3f, 0.4f), P(0.3f, 0.4f), P(0.22f, 0.02f), P(0.1f, -0.08f), P(-0.1f, -0.08f), P(-0.22f, 0.02f) }, gold);
-            p.Rect(new Rect(P(-0.06f, -0.28f), new Vector2(0.12f, 0.22f) * s), dark);
-            p.RoundedRect(new Rect(P(-0.22f, -0.42f), new Vector2(0.44f, 0.14f) * s), s * 0.03f, gold);
+            var gold = Palette.Gold;
+            var dark = Palette.Darken(Palette.Gold, 0.3f);
+            p.Annulus(P(-0.3f, 0.18f), s * 0.11f, s * 0.06f + o * 2, Ink);
+            p.Annulus(P(0.3f, 0.18f), s * 0.11f, s * 0.06f + o * 2, Ink);
+            p.Annulus(P(-0.3f, 0.18f), s * 0.11f, s * 0.06f, dark);
+            p.Annulus(P(0.3f, 0.18f), s * 0.11f, s * 0.06f, dark);
+            var cup = new[] { P(-0.3f, 0.42f), P(0.3f, 0.42f), P(0.24f, 0.04f), P(0.1f, -0.08f), P(-0.1f, -0.08f), P(-0.24f, 0.04f) };
+            p.Polyline(cup, o * 2, Ink, closed: true);
+            p.Polygon(cup, gold);
+            p.Polygon(new[] { P(-0.22f, 0.38f), P(-0.1f, 0.38f), P(-0.06f, 0.0f), P(-0.15f, 0.04f) }, new Color(1, 1, 1, 0.4f));
+            p.OutlinedRoundedRect(new Rect(P(-0.06f, -0.28f), new Vector2(0.12f, 0.2f) * s), 0, dark, o);
+            p.OutlinedRoundedRect(new Rect(P(-0.24f, -0.44f), new Vector2(0.48f, 0.16f) * s), s * 0.04f, gold, o);
+            p.Star(P(0, 0.2f), s * 0.1f, s * 0.045f, Palette.Cream, 5);
+        }
+
+        public static void Medal(Painter p, Rect r, int rank)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            float o = Mathf.Max(2.5f, s * 0.05f);
+            var col = rank switch { 0 => Palette.Gold, 1 => Palette.Hex(0xC9D3E6), 2 => Palette.Hex(0xE0915A), _ => Palette.Hex(0x8D86B5) };
+            p.OutlinedCircle(c, s * 0.42f, col, o);
+            p.Circle(c, s * 0.3f, Palette.Lighten(col, 0.3f));
+        }
+
+        // ── Game card icons ──────────────────────────────────────────────────────────────
+
+        public static void MoleCard(Painter p, Rect r)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var holeC = new Vector2(r.center.x, r.yMin + s * 0.2f);
+            p.OutlinedEllipse(holeC, s * 0.42f, s * 0.13f, Palette.Dirt, s * 0.03f);
+            // Critter clipped by hand: draw head + short body, then the lip in front.
+            PaintCritter(p, new Vector2(r.center.x, holeC.y + s * 0.36f), s * 1.25f, Critter.Mole, false, 0, s * 0.36f);
+            var lip = Painter.EllipsePoints(holeC, s * 0.42f, s * 0.13f, Mathf.PI, Mathf.PI * 2, 24);
+            p.Polyline(lip, s * 0.07f, Palette.Ink);
+            p.Polyline(lip, s * 0.045f, Palette.DirtLight);
+        }
+
+        public static void TapCard(Painter p, Rect r)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center + new Vector2(0, s * 0.02f);
+            float o = s * 0.035f;
+            p.Annulus(c, s * 0.44f, s * 0.04f, new Color(1, 1, 1, 0.45f));
+            p.Annulus(c, s * 0.34f, s * 0.05f, new Color(1, 1, 1, 0.7f));
+            // A big red arcade button.
+            p.OutlinedEllipse(c + new Vector2(0, -s * 0.05f), s * 0.26f, s * 0.2f, Palette.Darken(Palette.Bad, 0.35f), o);
+            p.OutlinedEllipse(c + new Vector2(0, s * 0.02f), s * 0.26f, s * 0.2f, Palette.Bad, o);
+            p.Ellipse(c + new Vector2(-s * 0.08f, s * 0.08f), s * 0.08f, s * 0.04f, new Color(1, 1, 1, 0.5f));
+            // Speed lines.
+            for (int k = -1; k <= 1; k++)
+                p.Line(c + new Vector2(s * (0.3f + 0.05f * Mathf.Abs(k)), s * (0.3f + 0.1f * k)),
+                       c + new Vector2(s * (0.42f + 0.05f * Mathf.Abs(k)), s * (0.38f + 0.13f * k)), s * 0.035f, Palette.Cream);
+        }
+
+        public static void BoltCard(Painter p, Rect r)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            Vector2 P(float x, float y) => c + new Vector2(x, y) * s;
+            float o = s * 0.035f;
+            var bolt = new[] { P(0.1f, 0.48f), P(-0.26f, -0.04f), P(0.0f, -0.04f), P(-0.12f, -0.48f), P(0.28f, 0.08f), P(0.02f, 0.08f), P(0.2f, 0.48f) };
+            p.Polyline(bolt, o * 2, Palette.Ink, closed: true);
+            // Two convex halves make the zig-zag.
+            p.Polygon(new[] { P(0.1f, 0.48f), P(-0.26f, -0.04f), P(0.0f, -0.04f), P(0.2f, 0.48f) }, Palette.Gold);
+            p.Polygon(new[] { P(-0.04f, 0.08f), P(0.28f, 0.08f), P(-0.12f, -0.48f) }, Palette.Gold);
+            p.Polygon(new[] { P(-0.035f, 0.08f), P(0.27f, 0.08f), P(0.005f, -0.04f), P(-0.04f, 0.04f) }, Palette.Gold);
+            p.Polygon(new[] { P(0.12f, 0.42f), P(0.17f, 0.42f), P(-0.05f, 0.04f), P(-0.12f, 0.0f) }, new Color(1, 1, 1, 0.5f));
+        }
+
+        public static void MathCard(Painter p, Rect r)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            float o = s * 0.035f;
+            // Chalk-board tile with a plus and a times sign.
+            var tile = new Rect(c.x - s * 0.4f, c.y - s * 0.32f, s * 0.8f, s * 0.64f);
+            p.OutlinedRoundedRect(tile, s * 0.1f, Palette.Cream, o);
+            float w = s * 0.07f;
+            var a = c + new Vector2(-s * 0.17f, 0);
+            p.Line(a + new Vector2(-s * 0.12f, 0), a + new Vector2(s * 0.12f, 0), w, Palette.Pink);
+            p.Line(a + new Vector2(0, -s * 0.12f), a + new Vector2(0, s * 0.12f), w, Palette.Pink);
+            var b = c + new Vector2(s * 0.17f, 0);
+            p.Line(b + new Vector2(-s * 0.09f, -s * 0.09f), b + new Vector2(s * 0.09f, s * 0.09f), w, Palette.Teal);
+            p.Line(b + new Vector2(-s * 0.09f, s * 0.09f), b + new Vector2(s * 0.09f, -s * 0.09f), w, Palette.Teal);
+        }
+
+        public static void Speaker(Painter p, Rect r, bool on)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            Vector2 P(float x, float y) => c + new Vector2(x, y) * s;
+            p.Polygon(new[] { P(-0.3f, -0.1f), P(-0.15f, -0.1f), P(0.05f, -0.28f), P(0.05f, 0.28f), P(-0.15f, 0.1f), P(-0.3f, 0.1f) }, Palette.Ink, P(-0.1f, 0));
+            if (on)
+            {
+                p.Polyline(Painter.EllipsePoints(P(0.05f, 0), s * 0.16f, s * 0.16f, -0.8f, 0.8f, 10), s * 0.06f, Palette.Ink);
+                p.Polyline(Painter.EllipsePoints(P(0.05f, 0), s * 0.3f, s * 0.3f, -0.8f, 0.8f, 12), s * 0.06f, Palette.Ink);
+            }
+            else
+            {
+                p.Line(P(0.15f, -0.13f), P(0.38f, 0.13f), s * 0.07f, Palette.Bad);
+                p.Line(P(0.15f, 0.13f), P(0.38f, -0.13f), s * 0.07f, Palette.Bad);
+            }
+        }
+
+        public static void Note(Painter p, Rect r, bool on)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            Vector2 P(float x, float y) => c + new Vector2(x, y) * s;
+            p.Ellipse(P(-0.16f, -0.2f), s * 0.12f, s * 0.09f, Palette.Ink);
+            p.Ellipse(P(0.2f, -0.12f), s * 0.12f, s * 0.09f, Palette.Ink);
+            p.Line(P(-0.06f, -0.2f), P(-0.06f, 0.3f), s * 0.06f, Palette.Ink);
+            p.Line(P(0.3f, -0.12f), P(0.3f, 0.36f), s * 0.06f, Palette.Ink);
+            p.Polygon(new[] { P(-0.09f, 0.3f), P(0.33f, 0.38f), P(0.33f, 0.24f), P(-0.09f, 0.16f) }, Palette.Ink);
+            if (!on) p.Line(P(-0.34f, -0.34f), P(0.38f, 0.38f), s * 0.08f, Palette.Bad);
+        }
+
+        public static void Cross(Painter p, Rect r)
+        {
+            var c = r.center;
+            float d = Mathf.Min(r.width, r.height) * 0.2f, w = Mathf.Min(r.width, r.height) * 0.12f;
+            p.Line(c + new Vector2(-d, d), c + new Vector2(d, -d), w, Palette.Ink);
+            p.Line(c + new Vector2(-d, -d), c + new Vector2(d, d), w, Palette.Ink);
         }
     }
 }

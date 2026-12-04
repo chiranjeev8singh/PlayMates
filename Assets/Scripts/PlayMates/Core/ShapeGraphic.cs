@@ -157,15 +157,89 @@ namespace PlayMates
             Polyline(pts, width, col, closed: true);
         }
 
-        public void Star(Vector2 c, float outer, float inner, Color col, int points = 8)
+        public void Star(Vector2 c, float outer, float inner, Color col, int points = 8, float rotation = 0)
         {
             var pts = new List<Vector2>();
             for (int k = 0; k < points * 2; k++)
             {
-                float a = Mathf.PI * 2 * k / (points * 2);
+                float a = Mathf.PI * 2 * k / (points * 2) + Mathf.PI / 2 + rotation;
                 pts.Add(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (k % 2 == 0 ? outer : inner));
             }
             Polygon(pts, col, c);
+        }
+
+        /// <summary>Axis-aligned rect with a vertical gradient (no edge feathering; meant for backdrops).</summary>
+        public void GradientRect(Rect r, Color bottom, Color top)
+        {
+            int a = Vert(new Vector2(r.xMin, r.yMin), bottom), b = Vert(new Vector2(r.xMax, r.yMin), bottom);
+            int c = Vert(new Vector2(r.xMax, r.yMax), top), d = Vert(new Vector2(r.xMin, r.yMax), top);
+            vh.AddTriangle(a, b, c);
+            vh.AddTriangle(a, c, d);
+        }
+
+        /// <summary>A pie slice from <paramref name="c"/>, used for sunburst rays.</summary>
+        public void Wedge(Vector2 c, float r, float a0, float a1, Color col)
+        {
+            int i0 = Vert(c, col);
+            int i1 = Vert(c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r, col);
+            int i2 = Vert(c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r, col);
+            vh.AddTriangle(i0, i1, i2);
+        }
+
+        /// <summary>Rectangle rotated about its centre; <paramref name="flip"/> squashes it on its own Y axis (confetti flutter).</summary>
+        public void RotRect(Vector2 c, Vector2 size, float angle, Color col, float flip = 1f)
+        {
+            float cs = Mathf.Cos(angle), sn = Mathf.Sin(angle);
+            Vector2 R(float x, float y) => c + new Vector2(x * cs - y * sn, x * sn + y * cs);
+            float hx = size.x / 2, hy = size.y / 2 * flip;
+            Polygon(new[] { R(-hx, -hy), R(hx, -hy), R(hx, hy), R(-hx, hy) }, col, c);
+        }
+
+        /// <summary>Ring drawn as one strip of quads with feathered edges (cheaper than Ring for effects).</summary>
+        public void Annulus(Vector2 c, float r, float width, Color col, int seg = 40)
+        {
+            float r0 = Mathf.Max(0, r - width / 2), r1 = r + width / 2;
+            var cc = Clear(col);
+            int start = vh.currentVertCount;
+            for (int k = 0; k <= seg; k++)
+            {
+                float a = Mathf.PI * 2 * k / seg;
+                var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                Vert(c + d * Mathf.Max(0, r0 - Feather), cc);
+                Vert(c + d * r0, col);
+                Vert(c + d * r1, col);
+                Vert(c + d * (r1 + Feather), cc);
+            }
+            for (int k = 0; k < seg; k++)
+            {
+                int a = start + k * 4, b = a + 4;
+                for (int j = 0; j < 3; j++)
+                {
+                    vh.AddTriangle(a + j, b + j, b + j + 1);
+                    vh.AddTriangle(a + j, b + j + 1, a + j + 1);
+                }
+            }
+        }
+
+        /// <summary>A shape with a thick ink outline: draws <paramref name="draw"/> grown by
+        /// <paramref name="outline"/> in ink, then at normal size in its own colour.</summary>
+        public void OutlinedCircle(Vector2 c, float r, Color fill, float outline, Color? ink = null)
+        {
+            Circle(c, r + outline, ink ?? Palette.Ink);
+            Circle(c, r, fill);
+        }
+
+        public void OutlinedEllipse(Vector2 c, float rx, float ry, Color fill, float outline, Color? ink = null)
+        {
+            Ellipse(c, rx + outline, ry + outline, ink ?? Palette.Ink);
+            Ellipse(c, rx, ry, fill);
+        }
+
+        public void OutlinedRoundedRect(Rect r, float radius, Color fill, float outline, Color? ink = null)
+        {
+            var o = new Rect(r.x - outline, r.y - outline, r.width + outline * 2, r.height + outline * 2);
+            RoundedRect(o, radius + outline, ink ?? Palette.Ink);
+            RoundedRect(r, radius, fill);
         }
     }
 

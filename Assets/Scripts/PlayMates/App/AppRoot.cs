@@ -6,16 +6,24 @@ using UnityEngine.UI;
 namespace PlayMates
 {
     /// <summary>
-    /// App entry point: builds the canvas and swaps between the home screen and a running game.
+    /// App entry point: builds the canvas, starts the synthesised audio, and swaps between the
+    /// home screen and a running game behind a circle-wipe transition.
     /// Created automatically after the first scene loads, so no scene wiring is needed.
     /// </summary>
     public class AppRoot : MonoBehaviour
     {
         public static AppRoot Instance { get; private set; }
 
-        public int PlayerCount = 1;
+        public int PlayerCount = 2;
         public RectTransform Canvas { get; private set; }
         public MonoBehaviour Current { get; private set; }
+        public Transition Wipe { get; private set; }
+
+        /// <summary>Rounds won this session, per player. Reset when the player count changes.</summary>
+        public int[] SessionWins { get; private set; } = new int[4];
+        int winsForCount = -1;
+
+        RectTransform screens;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -29,6 +37,13 @@ namespace PlayMates
             Instance = this;
             Application.targetFrameRate = 60;
             Screen.orientation = ScreenOrientation.Portrait;
+            PlayerCount = Mathf.Clamp(PlayerPrefs.GetInt("pm.players", 2), 1, 4);
+
+            // The scene's camera only clears behind the UI; tint it so no default colour ever shows.
+            var cam = Camera.main;
+            if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Ink; }
+
+            Sfx.Init(gameObject);
 
             var canvasGO = new GameObject("Canvas", typeof(RectTransform));
             canvasGO.transform.SetParent(transform, false);
@@ -40,6 +55,9 @@ namespace PlayMates
             scaler.matchWidthOrHeight = 0;   // layouts are designed against a 720-wide portrait screen
             canvasGO.AddComponent<GraphicRaycaster>();
             Canvas = (RectTransform)canvasGO.transform;
+
+            screens = UI.Rect("Screens", Canvas).Stretch();
+            Wipe = Transition.Create(Canvas);
 
             if (FindAnyObjectByType<EventSystem>() == null)
             {
@@ -57,21 +75,30 @@ namespace PlayMates
             Current = screen;
         }
 
+        /// <summary>Change screens behind the circle wipe.</summary>
+        public void Go(System.Action swap)
+        {
+            if (Current == null) { swap(); return; }
+            Wipe.Run(this, swap);
+        }
+
         public void ShowHome()
         {
-            var home = HomeScreen.Create(Canvas, PlayerCount);
+            var home = HomeScreen.Create(screens, PlayerCount);
             home.PlayRequested += (game, players) =>
             {
                 PlayerCount = players;
-                ShowGame(game);
+                PlayerPrefs.SetInt("pm.players", players);
+                Go(() => ShowGame(game));
             };
             Swap(home);
         }
 
         public void ShowGame(GameInfo game)
         {
-            var host = GameHost.Create(Canvas, game, PlayerCount);
-            host.Closed += ShowHome;
+            if (winsForCount != PlayerCount) { SessionWins = new int[4]; winsForCount = PlayerCount; }
+            var host = GameHost.Create(screens, game, PlayerCount);
+            host.Closed += () => Go(ShowHome);
             Swap(host);
         }
     }
