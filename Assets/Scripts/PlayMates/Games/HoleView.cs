@@ -48,9 +48,10 @@ namespace PlayMates
             UI.Shape(rt, (p, r) =>
             {
                 var c = new Vector2(r.center.x, r.yMin + r.height * Rim);
-                float rx = r.width * 0.42f, ry = r.height * 0.15f;
-                p.Ellipse(c, rx, ry, Palette.Darken(Ground, 0.3f));                                   // ring
-                p.Ellipse(c + new Vector2(0, ry * 0.06f), rx * 0.8f, ry * 0.7f, Palette.Darken(Ground, 0.55f));   // pit
+                float rx = r.width * 0.4f, ry = r.height * 0.14f;
+                p.Ellipse(c + new Vector2(0, -ry * 0.12f), rx * 1.2f, ry * 1.32f, Palette.A(Palette.Darken(Ground, 0.25f), 0.28f));   // soft glow
+                p.Ellipse(c, rx, ry, Palette.Darken(Ground, 0.34f));                                     // ring
+                p.Ellipse(c + new Vector2(0, -ry * 0.04f), rx * 0.8f, ry * 0.7f, Palette.Darken(Ground, 0.14f));   // inside
             }, "Dirt");
 
             // Clip region: everything above the rim line.
@@ -75,10 +76,10 @@ namespace PlayMates
             UI.Shape(rt, (p, r) =>
             {
                 var c = new Vector2(r.center.x, r.yMin + r.height * Rim);
-                float rx = r.width * 0.42f, ry = r.height * 0.15f;
+                float rx = r.width * 0.4f, ry = r.height * 0.14f;
                 // Front half of the ring, drawn over the critter so it rises out of the hole.
                 var pts = Painter.EllipsePoints(c, rx * 0.9f, ry * 0.85f, Mathf.PI * 1.02f, Mathf.PI * 1.98f, 32);
-                p.Polyline(pts, ry * 0.42f, Palette.Darken(Ground, 0.3f));
+                p.Polyline(pts, ry * 0.24f, Palette.Darken(Ground, 0.34f));
             }, "Lip");
 
             Place();

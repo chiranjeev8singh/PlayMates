@@ -27,10 +27,10 @@ namespace PlayMates
                 counts = new TextMeshProUGUI[PlayerCount];
                 crowns = new RectTransform[PlayerCount];
             }
-            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 112 : 12);
-            float headerH = (Compact ? 64 : 76) + 14;
+            headers[i] = new ZoneHeader(zone, i, Compact, true, 0);
+            float headerH = ZoneHeader.Height(Compact);
 
-            var area = UI.Rect("ButtonArea", zone).Stretch(20, 20, 20, headerH + 10);
+            var area = UI.Rect("ButtonArea", zone).Stretch(20, headerH + 10, 20, PlayerCount == 1 ? 100 : 44);
             var btnRT = UI.Rect("Arcade", area);
             var fit = btnRT.gameObject.AddComponent<AspectRatioFitter>();
             fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;

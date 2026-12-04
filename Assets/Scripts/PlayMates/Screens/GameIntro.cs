@@ -21,8 +21,7 @@ namespace PlayMates
         static readonly Icons.Mood[] Moods = { Icons.Mood.Happy, Icons.Mood.Cool, Icons.Mood.Fierce };
         static Color LevelColor(int k) => k switch { 0 => Palette.Hex(0x3DBE7A), 1 => Palette.Hex(0xF5A623), _ => Palette.Hex(0xF25F5C) };
 
-        readonly Pressable[] chips = new Pressable[3];
-        readonly TextMeshProUGUI[] chipLabels = new TextMeshProUGUI[3];
+        LevelSlider slider;
         TextMeshProUGUI levelName;
         ShapeGraphic bigFace;
 
@@ -110,75 +109,113 @@ namespace PlayMates
             // ── Bottom: who's playing, difficulty, PLAY ──────────────────────────────
             var safeBottom = UI.Rect("BottomContent", safe).Anchor(Vector2.zero, new Vector2(1, 0.48f));
 
-            var who = UI.Rect("Players", safeBottom);
-            who.anchorMin = who.anchorMax = new Vector2(0.5f, 1);
-            who.pivot = new Vector2(0.5f, 1);
-            who.sizeDelta = new Vector2(600, 64);
-            who.anchoredPosition = new Vector2(0, -26);
-            UI.Shape(who, (p, r) =>
-            {
-                float s = 54f, gap = 10f, total = players * s + (players - 1) * gap;
-                float x = r.center.x - total / 2;
-                for (int k = 0; k < players; k++, x += s + gap)
-                    Icons.Face(p, new Rect(x, r.center.y - s / 2, s, s), PlayerStyle.Color(k));
-            }, "Faces");
-
-            float y = -104;
+            float y = -40;
             if (Info.HasDifficulty)
             {
-                bigFace = UI.Shape(safeBottom, (p, r) => Icons.Face(p, r, LevelColor(Difficulty), Moods[Difficulty]), "LevelFace");
+                // The face sits on a white disc so every level colour reads on the light background.
+                bigFace = UI.Shape(safeBottom, (p, r) =>
+                {
+                    p.Circle(r.center, r.width * 0.5f, Palette.Cream);
+                    Icons.Face(p, new Rect(r.x + r.width * 0.1f, r.y + r.height * 0.1f, r.width * 0.8f, r.height * 0.8f), LevelColor(Difficulty), Moods[Difficulty]);
+                }, "LevelFace");
                 var fRT = bigFace.rectTransform;
                 fRT.anchorMin = fRT.anchorMax = new Vector2(0.5f, 1);
                 fRT.pivot = new Vector2(0.5f, 1);
-                fRT.sizeDelta = new Vector2(130, 130);
+                fRT.sizeDelta = new Vector2(170, 170);
                 fRT.anchoredPosition = new Vector2(0, y);
 
-                levelName = UI.Text(safeBottom, "", 58, LevelColor(Difficulty), TextLook.Plain, "LevelName");
+                levelName = UI.Text(safeBottom, "", 72, LevelColor(Difficulty), TextLook.Plain, "LevelName");
                 var lRT = levelName.rectTransform;
                 lRT.anchorMin = new Vector2(0, 1);
                 lRT.anchorMax = new Vector2(1, 1);
                 lRT.pivot = new Vector2(0.5f, 1);
-                lRT.sizeDelta = new Vector2(0, 70);
-                lRT.anchoredPosition = new Vector2(0, y - 136);
+                lRT.sizeDelta = new Vector2(0, 86);
+                lRT.anchoredPosition = new Vector2(0, y - 180);
 
-                var row = UI.Rect("Chips", safeBottom);
-                row.anchorMin = row.anchorMax = new Vector2(0.5f, 1);
-                row.pivot = new Vector2(0.5f, 1);
-                row.sizeDelta = new Vector2(560, 78);
-                row.anchoredPosition = new Vector2(0, y - 214);
-                for (int k = 0; k < 3; k++)
-                {
-                    int level = k;
-                    var cell = UI.Rect($"Chip{k}", row).Anchor(new Vector2(k / 3f, 0), new Vector2((k + 1) / 3f, 1), 7);
-                    chips[k] = UI.Button(cell, null, Palette.Cream, 0, 39, 6, "Button");
-                    chipLabels[k] = UI.Text(chips[k].Content, Levels[k], 30, Palette.Muted, TextLook.Plain, "Label");
-                    chips[k].Clicked += () => SetDifficulty(level);
-                }
+                var sRT = UI.Rect("Slider", safeBottom);
+                sRT.anchorMin = sRT.anchorMax = new Vector2(0.5f, 1);
+                sRT.pivot = new Vector2(0.5f, 1);
+                sRT.sizeDelta = new Vector2(420, 84);
+                sRT.anchoredPosition = new Vector2(0, y - 276);
+                slider = sRT.gameObject.AddComponent<LevelSlider>();
+                slider.Build(Difficulty, LevelColor);
+                slider.Changed += level => SetDifficulty(level);
+
+                var hint = UI.Text(safeBottom, "Slide to pick how hard", 30, Palette.Muted, TextLook.Plain, "Hint");
+                var hRT = hint.rectTransform;
+                hRT.anchorMin = new Vector2(0, 1);
+                hRT.anchorMax = new Vector2(1, 1);
+                hRT.pivot = new Vector2(0.5f, 1);
+                hRT.sizeDelta = new Vector2(0, 44);
+                hRT.anchoredPosition = new Vector2(0, y - 372);
                 SetDifficulty(Difficulty, silent: true);
             }
             else
             {
-                var line = UI.Text(safeBottom, players == 1 ? "Solo run - beat your best!" : $"{players} players - get ready!", 40, Palette.Ink, TextLook.Plain, "Ready");
+                var line = UI.Text(safeBottom, players == 1 ? "Solo run!\nBeat your best." : $"{players} players.\nGet ready!", 64, Palette.Ink, TextLook.Plain, "Ready");
+                line.textWrappingMode = TextWrappingModes.Normal;
                 var lRT = line.rectTransform;
                 lRT.anchorMin = new Vector2(0, 1);
                 lRT.anchorMax = new Vector2(1, 1);
                 lRT.pivot = new Vector2(0.5f, 1);
-                lRT.sizeDelta = new Vector2(0, 70);
-                lRT.anchoredPosition = new Vector2(0, y - 40);
+                lRT.sizeDelta = new Vector2(-60, 200);
+                lRT.anchoredPosition = new Vector2(0, y - 60);
             }
 
             var playRT = UI.Rect("Play", safeBottom);
             playRT.anchorMin = playRT.anchorMax = new Vector2(0.5f, 0);
             playRT.pivot = new Vector2(0.5f, 0);
-            playRT.sizeDelta = new Vector2(400, 124);
-            playRT.anchoredPosition = new Vector2(0, 46);
-            PlayButton = UI.Button(playRT, "PLAY", Palette.Hex(0x3DBE7A), 60, 62, 12, "Button");
+            playRT.sizeDelta = new Vector2(360, 124);
+            playRT.anchoredPosition = new Vector2(-20, 46);
+            PlayButton = UI.Button(playRT, "PLAY", Palette.Hex(0x3DBE7A), 64, 62, 10, "Button");
             PlayButton.Clicked += () =>
             {
                 PlayerPrefs.SetInt($"pm.diff.{Info.Id}", Difficulty);
                 Play?.Invoke(Difficulty);
             };
             StartCoroutine(Breathe(playRT));
+
+            // "?" help bubble beside PLAY.
+            var helpRT = UI.Rect("Help", safeBottom);
+            helpRT.anchorMin = helpRT.anchorMax = new Vector2(0.5f, 0);
+            helpRT.pivot = new Vector2(0, 0);
+            helpRT.sizeDelta = new Vector2(100, 104);
+            helpRT.anchoredPosition = new Vector2(180, 56);
+            var help = UI.Button(helpRT, "?", Palette.Ink, 64, 50, 6, "Button");
+            help.Clicked += () => ShowHelp(root);
+        }
+
+        /// <summary>How-to-play card over a dimmed screen. Tap anywhere to close.</summary>
+        public void ShowHelp(RectTransform root)
+        {
+            var over = UI.Rect("HelpOverlay", root).Stretch();
+            var dim = UI.Box(over, Palette.A(Palette.Ink, 0.6f), 0, "Dim");
+            dim.raycastTarget = true;
+            var cardRT = UI.Rect("Card", over);
+            cardRT.anchorMin = cardRT.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRT.sizeDelta = new Vector2(600, 560);
+            UI.Chunky(cardRT, Palette.Cream, 48, 0, "Box");
+            var t = UI.Text(cardRT, "HOW TO PLAY", 56, Info.Color, TextLook.Plain, "Title");
+            t.rectTransform.anchorMin = new Vector2(0, 1);
+            t.rectTransform.anchorMax = new Vector2(1, 1);
+            t.rectTransform.pivot = new Vector2(0.5f, 1);
+            t.rectTransform.sizeDelta = new Vector2(0, 80);
+            t.rectTransform.anchoredPosition = new Vector2(0, -34);
+            var body = UI.Text(cardRT, (Info.Rules ?? Info.Subtitle) + "\n\nEach player plays on their own side of the screen. Hold the phone flat between you!", 34, Palette.Ink, TextLook.Plain, "Body");
+            body.textWrappingMode = TextWrappingModes.Normal;
+            body.alignment = TextAlignmentOptions.Top;
+            body.rectTransform.Stretch(44, 90, 44, 130);
+            var close = UI.Text(cardRT, "Tap anywhere to close", 28, Palette.Muted, TextLook.Plain, "Close");
+            close.rectTransform.anchorMin = Vector2.zero;
+            close.rectTransform.anchorMax = new Vector2(1, 0);
+            close.rectTransform.pivot = new Vector2(0.5f, 0);
+            close.rectTransform.sizeDelta = new Vector2(0, 60);
+            close.rectTransform.anchoredPosition = new Vector2(0, 26);
+            var closer = over.gameObject.AddComponent<Pressable>();
+            closer.Silent = true;
+            closer.Clicked += () => Destroy(over.gameObject);
+            cardRT.localScale = Vector3.one * 0.6f;
+            StartCoroutine(Ease.Tween(0.3f, k => { if (cardRT) cardRT.localScale = Vector3.one * Mathf.LerpUnclamped(0.6f, 1f, k); }, Ease.OutBack));
         }
 
         /// <summary>A slow "press me" pulse on the PLAY button.</summary>
@@ -197,20 +234,90 @@ namespace PlayMates
         {
             Difficulty = Mathf.Clamp(level, 0, 2);
             if (!Info.HasDifficulty) return;
-            for (int k = 0; k < 3; k++)
-            {
-                bool on = k == Difficulty;
-                chips[k].Box.SetFill(on ? LevelColor(k) : Palette.Cream);
-                chipLabels[k].color = on ? Palette.Cream : Palette.Muted;
-            }
+            slider?.SetLevel(Difficulty, animate: !silent);
             levelName.text = Levels[Difficulty];
             levelName.color = LevelColor(Difficulty);
             bigFace.Redraw();
             if (!silent)
             {
                 Spring.Pop(bigFace.transform, 5f);
-                Spring.Pop(chips[Difficulty].transform, 4f);
             }
+        }
+    }
+
+    /// <summary>
+    /// A chunky three-stop slider: a grey track with a white knob holding a coloured dot.
+    /// Tap or drag anywhere on it; the knob snaps to Easy, Normal or Hard.
+    /// </summary>
+    public class LevelSlider : MonoBehaviour, UnityEngine.EventSystems.IPointerDownHandler, UnityEngine.EventSystems.IDragHandler
+    {
+        public event Action<int> Changed;
+        public int Level { get; private set; }
+        Func<int, Color> colorOf;
+        RectTransform knob;
+        ShapeGraphic knobG, fill;
+        float knobX, targetX;
+
+        public void Build(int level, Func<int, Color> color)
+        {
+            colorOf = color;
+            var rt = (RectTransform)transform;
+            var hit = UI.Box(rt, new Color(0, 0, 0, 0), 0, "Hit");
+            hit.raycastTarget = true;
+            fill = UI.Shape(rt, (p, r) =>
+            {
+                float h = r.height * 0.62f;
+                var track = new Rect(r.x, r.center.y - h / 2, r.width, h);
+                p.RoundedRect(track, h / 2, Palette.Hex(0xB9C2D6));
+                // Filled part of the track up to the knob, in the level colour.
+                float w = Mathf.Max(h, knobX + r.width / 2 + h / 2);
+                p.RoundedRect(new Rect(r.x, track.y, Mathf.Min(w, r.width), h), h / 2, Palette.A(colorOf(Level), 0.35f));
+            }, "Track");
+            knob = UI.Rect("Knob", rt);
+            knob.anchorMin = knob.anchorMax = new Vector2(0.5f, 0.5f);
+            knob.sizeDelta = new Vector2(96, 96);
+            knobG = UI.Shape(knob, (p, r) =>
+            {
+                p.Circle(r.center + new Vector2(0, -4), r.width * 0.5f, Palette.A(Palette.Ink, 0.15f));
+                p.Circle(r.center, r.width * 0.5f, Palette.Cream);
+                p.Circle(r.center, r.width * 0.27f, colorOf(Level));
+            }, "Face");
+            SetLevel(level, false);
+        }
+
+        float XFor(int level) => (level - 1) * (((RectTransform)transform).rect.width / 2f - 42f);
+
+        public void SetLevel(int level, bool animate)
+        {
+            Level = Mathf.Clamp(level, 0, 2);
+            targetX = XFor(Level);
+            if (!animate) knobX = targetX;
+            knobG.Redraw();
+            fill.Redraw();
+            if (animate) Spring.Pop(knob, 4f);
+        }
+
+        void Update()
+        {
+            targetX = XFor(Level);
+            knobX = Mathf.Lerp(knobX, targetX, 1 - Mathf.Exp(-18f * Time.unscaledDeltaTime));
+            knob.anchoredPosition = new Vector2(knobX, 0);
+            fill.Redraw();
+        }
+
+        public void OnPointerDown(UnityEngine.EventSystems.PointerEventData e) => Pick(e);
+        public void OnDrag(UnityEngine.EventSystems.PointerEventData e) => Pick(e);
+
+        void Pick(UnityEngine.EventSystems.PointerEventData e)
+        {
+            var rt = (RectTransform)transform;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, e.position, e.pressEventCamera, out var local)) return;
+            float half = rt.rect.width / 2f - 42f;
+            int level = Mathf.Clamp(Mathf.RoundToInt(local.x / half) + 1, 0, 2);
+            if (level == Level) return;
+            Sfx.Play(Sfx.Id.Tick, 0.8f, 1f + 0.15f * level, 0);
+            Haptics.Play(Haptics.Kind.Light);
+            Changed?.Invoke(level);
         }
     }
 }

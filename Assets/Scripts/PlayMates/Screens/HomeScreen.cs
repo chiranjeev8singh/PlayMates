@@ -58,7 +58,7 @@ namespace PlayMates
 
             BuildTitle(content);
 
-            var playersL = UI.Text(content, "How many players?", 38, Palette.Ink, TextLook.Plain, "PlayersLabel");
+            var playersL = UI.Text(content, "How many players?", 44, Palette.Ink, TextLook.Plain, "PlayersLabel");
             playersL.Layout(prefHeight: 52, flexHeight: 0);
 
             var seg = UI.Rect("PlayerPicker", content);
@@ -80,7 +80,7 @@ namespace PlayMates
                 segments.Add(b);
             }
 
-            var pickL = UI.Text(content, "Pick a game!", 38, Palette.Ink, TextLook.Plain, "GamesLabel");
+            var pickL = UI.Text(content, "Pick a game!", 44, Palette.Ink, TextLook.Plain, "GamesLabel");
             pickL.Layout(prefHeight: 52, flexHeight: 0);
 
             var scrollRT = UI.Rect("Scroll", content);
@@ -141,8 +141,6 @@ namespace PlayMates
                 Bob.On(rt, 8f, 1.6f, k * 0.11f, 5f);
                 StartCoroutine(DropIn(rt, 0.05f * k));
             }
-            var tag = UI.Text(content, "Party games for 1-4 players on one phone!", 28, Palette.Muted, TextLook.Plain, "Tagline");
-            tag.Layout(prefHeight: 34, flexHeight: 0);
         }
 
         IEnumerator DropIn(RectTransform rt, float delay)
@@ -217,29 +215,20 @@ namespace PlayMates
             var icon = UI.Rect("Icon", face);
             icon.anchorMin = new Vector2(0.5f, 1);
             icon.anchorMax = new Vector2(0.5f, 1);
-            icon.sizeDelta = new Vector2(170, 150);
-            icon.anchoredPosition = new Vector2(0, -92);
+            icon.sizeDelta = new Vector2(220, 190);
+            icon.anchoredPosition = new Vector2(0, -120);
             UI.Shape(icon, g.PaintIcon, "IconShape");
             Bob.On(icon, 6f, 1.8f, index * 0.27f, 4f);
 
-            var title = UI.Text(face, g.Title, 42, Palette.Cream, TextLook.Outline, "Title");
+            var title = UI.Text(face, g.Title, 50, Palette.Cream, TextLook.Outline, "Title");
             title.rectTransform.anchorMin = new Vector2(0, 0);
             title.rectTransform.anchorMax = new Vector2(1, 0);
             title.rectTransform.pivot = new Vector2(0.5f, 0);
-            title.rectTransform.sizeDelta = new Vector2(-16, 56);
-            title.rectTransform.anchoredPosition = new Vector2(0, 76);
+            title.rectTransform.sizeDelta = new Vector2(-16, 66);
+            title.rectTransform.anchoredPosition = new Vector2(0, 30);
             title.enableAutoSizing = true;
             title.fontSizeMin = 26;
-            title.fontSizeMax = 42;
-
-            var sub = UI.Text(face, g.Subtitle, 23, Palette.A(Palette.Cream, 0.95f), TextLook.Plain, "Subtitle");
-            sub.textWrappingMode = TextWrappingModes.Normal;
-            sub.rectTransform.anchorMin = new Vector2(0, 0);
-            sub.rectTransform.anchorMax = new Vector2(1, 0);
-            sub.rectTransform.pivot = new Vector2(0.5f, 0);
-            sub.rectTransform.sizeDelta = new Vector2(-28, 70);
-            sub.rectTransform.anchoredPosition = new Vector2(0, 8);
-            sub.alignment = TextAlignmentOptions.Top;
+            title.fontSizeMax = 50;
 
             b.Clicked += () => PlayRequested?.Invoke(g, PlayerCount);
             cards.Add(b);

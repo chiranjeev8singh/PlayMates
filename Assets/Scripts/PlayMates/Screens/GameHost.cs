@@ -47,11 +47,21 @@ namespace PlayMates
             var closeArea = UI.Rect("CloseArea", root).Stretch();
             closeArea.gameObject.AddComponent<SafeArea>();
             var crt = UI.Rect("Close", closeArea);
-            crt.anchorMin = crt.anchorMax = new Vector2(0, 1);
-            crt.pivot = new Vector2(0, 1);
-            crt.sizeDelta = new Vector2(76, 80);
-            crt.anchoredPosition = new Vector2(12, -12);
-            close = UI.Button(crt, "", Palette.Cream, 14, 38, 8, "Button");
+            if (PlayerCount == 1)
+            {
+                crt.anchorMin = crt.anchorMax = new Vector2(0, 1);
+                crt.pivot = new Vector2(0, 1);
+                crt.anchoredPosition = new Vector2(14, -14);
+            }
+            else
+            {
+                // Where the players' halves meet, so it sits in nobody's corner.
+                crt.anchorMin = crt.anchorMax = new Vector2(0.5f, 0.5f);
+                crt.pivot = new Vector2(0.5f, 0.5f);
+                crt.anchoredPosition = Vector2.zero;
+            }
+            crt.sizeDelta = new Vector2(70, 72);
+            close = UI.Button(crt, "", Palette.Cream, 14, 35, 4, "Button");
             UI.Shape(close.Content, Icons.Cross, "X");
             close.Clicked += () => Closed?.Invoke();
 

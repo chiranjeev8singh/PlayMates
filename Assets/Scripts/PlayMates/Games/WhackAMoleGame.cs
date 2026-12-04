@@ -45,17 +45,16 @@ namespace PlayMates
             }
 
             // Single player: the header shares the top-left corner with the close button.
-            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 112 : 12);
-            float headerH = (Compact ? 64 : 76) + 14;
+            headers[i] = new ZoneHeader(zone, i, Compact, true, 0);
+            float headerH = ZoneHeader.Height(Compact);
 
             // Holes dug straight into the player's colour, in a loose staggered pattern.
-            var area = UI.Rect("BoardArea", zone).Stretch(10, 10, 10, headerH + 4);
+            var area = UI.Rect("BoardArea", zone).Stretch(10, headerH + 4, 10, PlayerCount == 1 ? 100 : 44);
             var boardRT = UI.Rect("Board", area);
             var fitter = boardRT.gameObject.AddComponent<UnityEngine.UI.AspectRatioFitter>();
             fitter.aspectMode = UnityEngine.UI.AspectRatioFitter.AspectMode.FitInParent;
             fitter.aspectRatio = PlayerCount == 1 ? 0.7f : 0.95f;
             var ground = PlayerStyle.Color(i);
-            UI.Shape(boardRT, (p, r) => PaintSpeckles(p, r, ground), "Speckles");
 
             var holes = new HoleView[9];
             for (int h = 0; h < 9; h++)

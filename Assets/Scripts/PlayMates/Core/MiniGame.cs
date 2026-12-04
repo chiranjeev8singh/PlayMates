@@ -18,7 +18,7 @@ namespace PlayMates
     /// </summary>
     public abstract class MiniGame : MonoBehaviour
     {
-        const float Gap = 3f;
+        const float Gap = 0f;   // colours meet edge to edge
 
         public int PlayerCount { get; private set; }
         /// <summary>0 easy, 1 normal, 2 hard. Set before Init.</summary>
@@ -210,59 +210,50 @@ namespace PlayMates
     }
 
     /// <summary>
-    /// The strip at the top of a player's zone: face avatar + name on the left, a timer pill in
-    /// the middle and a score pill on the right. Scores pop when they change.
+    /// A quiet corner read-out along the player's own edge: the score in a darker-tone pill at the
+    /// bottom-left, the time left in a smaller one at the bottom-right. No faces, names or bars, so
+    /// the colour field does the talking. Scores pop (and flash white or dark) when they change.
     /// </summary>
     public class ZoneHeader
     {
         public readonly RectTransform Root;
-        readonly TextMeshProUGUI score, timer, name;
+        readonly TextMeshProUGUI score, timer;
         readonly ChunkyBox timerPill, scorePill;
-        readonly ShapeGraphic face;
         int lastScore = int.MinValue;
-        Icons.Mood mood = Icons.Mood.Happy;
-        readonly Color col;
-        readonly Color tone;
+        readonly Color col, pill, ink;
 
-        public ZoneHeader(RectTransform zone, int player, bool compact, bool showTimer = true, float leftInset = 12)
+        /// <summary>Space the corner read-out takes at the bottom of a zone.</summary>
+        public static float Height(bool compact) => compact ? 74 : 92;
+
+        public ZoneHeader(RectTransform zone, int player, bool compact, bool showTimer = true, float unused = 0)
         {
             col = PlayerStyle.Color(player);
-            tone = PlayerStyle.Tone(player, 0.2f);
-            float h = compact ? 64 : 76;
-            Root = UI.Rect("Header", zone).TopStrip(h, leftInset, 12);
-            Root.anchoredPosition = new Vector2((leftInset - 12) / 2f, -10);   // keep the asymmetric inset
+            pill = PlayerStyle.Tone(player, 0.1f);
+            ink = PlayerStyle.Tone(player, 0.42f);
+            float h = compact ? 62 : 76;
+            Root = UI.Rect("Corner", zone);
+            Root.anchorMin = Vector2.zero;
+            Root.anchorMax = new Vector2(1, 0);
+            Root.pivot = new Vector2(0.5f, 0);
+            Root.offsetMin = new Vector2(14, 12);
+            Root.offsetMax = new Vector2(-14, 12 + h);
 
-            var faceRT = UI.Rect("Face", Root);
-            faceRT.anchorMin = faceRT.anchorMax = new Vector2(0, 0.5f);
-            faceRT.sizeDelta = new Vector2(h, h);
-            faceRT.anchoredPosition = new Vector2(h / 2, 0);
-            face = UI.Shape(faceRT, (p, r) =>
-            {
-                // The avatar is the player's own colour, so give it a tone disc to stand on.
-                p.Circle(r.center, Mathf.Min(r.width, r.height) * 0.5f, tone);
-                Icons.Face(p, new Rect(r.x + r.width * 0.08f, r.y + r.height * 0.08f, r.width * 0.84f, r.height * 0.84f), col, mood);
-            }, "Avatar");
-            Bob.On(faceRT, 3f, 1.6f, player * 0.25f);
-
-            name = UI.Text(Root, PlayerStyle.Name(player), compact ? 32 : 38, Palette.Cream, TextLook.Outline, "Name");
-            name.alignment = TextAlignmentOptions.Left;
-            name.rectTransform.Stretch(h + 10, 0, 0, 0);
+            var sRT = UI.Rect("ScorePill", Root);
+            sRT.anchorMin = sRT.anchorMax = new Vector2(0, 0.5f);
+            sRT.pivot = new Vector2(0, 0.5f);
+            sRT.sizeDelta = new Vector2(compact ? 116 : 150, h);
+            scorePill = UI.Chunky(sRT, pill, 40, 0, "Pill");
+            score = UI.Text(sRT, "0", compact ? 50 : 64, ink, TextLook.Plain, "Score");
 
             if (showTimer)
             {
                 var tRT = UI.Rect("TimerPill", Root);
-                tRT.anchorMin = tRT.anchorMax = new Vector2(0.5f, 0.5f);
-                tRT.sizeDelta = new Vector2(compact ? 92 : 120, h - 8);
-                timerPill = UI.Chunky(tRT, tone, 40, 0, "Pill");
-                timer = UI.Text(tRT, "", compact ? 32 : 38, Palette.Cream, TextLook.Plain, "Timer");
+                tRT.anchorMin = tRT.anchorMax = new Vector2(1, 0.5f);
+                tRT.pivot = new Vector2(1, 0.5f);
+                tRT.sizeDelta = new Vector2(compact ? 84 : 104, h * 0.78f);
+                timerPill = UI.Chunky(tRT, pill, 40, 0, "Pill");
+                timer = UI.Text(tRT, "", compact ? 32 : 40, ink, TextLook.Plain, "Timer");
             }
-
-            var sRT = UI.Rect("ScorePill", Root);
-            sRT.anchorMin = sRT.anchorMax = new Vector2(1, 0.5f);
-            sRT.pivot = new Vector2(1, 0.5f);
-            sRT.sizeDelta = new Vector2(compact ? 104 : 136, h);
-            scorePill = UI.Chunky(sRT, tone, 40, 0, "Pill");
-            score = UI.Text(sRT, "0", compact ? 42 : 52, Palette.Cream, TextLook.Outline, "Score");
         }
 
         public RectTransform ScoreRect => (RectTransform)score.transform.parent;
@@ -277,9 +268,13 @@ namespace PlayMates
             if (up || down)
             {
                 Spring.Pop(score.transform.parent, up ? 6f : 4f);
-                scorePill.SetFill(down ? Palette.Ink : Palette.Gold);
-                scorePill.StartCoroutineSafe(Ease.Delay(down ? 0.35f : 0.2f, () => { if (scorePill) scorePill.SetFill(tone); }));
-                SetMood(up ? Icons.Mood.Wow : Icons.Mood.Sad, 0.5f);
+                scorePill.SetFill(down ? Palette.Darken(col, 0.6f) : Palette.Cream);
+                score.color = down ? Palette.Cream : col;
+                scorePill.StartCoroutineSafe(Ease.Delay(down ? 0.35f : 0.25f, () =>
+                {
+                    if (scorePill) scorePill.SetFill(pill);
+                    if (score) score.color = ink;
+                }));
             }
         }
 
@@ -288,17 +283,12 @@ namespace PlayMates
             if (timer == null) return;
             if (timer.text != text && hurry) Spring.Pop(timerPill.transform, 3f);
             timer.text = text;
-            timer.color = hurry ? col : Palette.Cream;
-            timerPill.SetFill(hurry ? Palette.Cream : tone);
+            timer.color = hurry ? col : ink;
+            timerPill.SetFill(hurry ? Palette.Cream : pill);
         }
 
-        public void SetMood(Icons.Mood m, float seconds = 0)
-        {
-            mood = m;
-            face.Redraw();
-            if (seconds > 0)
-                face.StartCoroutineSafe(Ease.Delay(seconds, () => { mood = Icons.Mood.Happy; if (face) face.Redraw(); }));
-        }
+        /// <summary>Kept for the games that call it; the corner read-out has no face to change.</summary>
+        public void SetMood(Icons.Mood m, float seconds = 0) { }
     }
 
     static class CoroutineExt

@@ -38,10 +38,10 @@ namespace PlayMates
                 cards = new ChunkyBox[PlayerCount];
             }
             Questions[i] = Make();
-            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 112 : 12);
-            float headerH = (Compact ? 64 : 76) + 14;
+            headers[i] = new ZoneHeader(zone, i, Compact, true, 0);
+            float headerH = ZoneHeader.Height(Compact);
 
-            var body = UI.Rect("Body", zone).Stretch(16, 18, 16, headerH + 10);
+            var body = UI.Rect("Body", zone).Stretch(16, headerH + 8, 16, PlayerCount == 1 ? 100 : 44);
 
             // Question card (top ~55%).
             var cardRT = UI.Rect("Card", body);

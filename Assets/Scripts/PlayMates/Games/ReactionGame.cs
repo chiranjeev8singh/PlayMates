@@ -31,10 +31,10 @@ namespace PlayMates
                 lights = new ShapeGraphic[PlayerCount];
                 mainLabels = new TextMeshProUGUI[PlayerCount];
             }
-            headers[i] = new ZoneHeader(zone, i, Compact, true, PlayerCount == 1 ? 112 : 12);
-            float headerH = (Compact ? 64 : 76) + 14;
+            headers[i] = new ZoneHeader(zone, i, Compact, true, 0);
+            float headerH = ZoneHeader.Height(Compact);
 
-            var body = UI.Rect("Body", zone).Stretch(16, 16, 16, headerH + 6);
+            var body = UI.Rect("Body", zone).Stretch(16, headerH + 6, 16, PlayerCount == 1 ? 100 : 44);
             var lightRT = UI.Rect("Light", body);
             lightRT.anchorMin = new Vector2(0.5f, 0.42f);
             lightRT.anchorMax = new Vector2(0.5f, 1f);
