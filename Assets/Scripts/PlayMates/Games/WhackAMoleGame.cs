@@ -35,6 +35,20 @@ namespace PlayMates
         readonly List<int> ownerBag = new List<int>(20);
         float finishSeconds = -1;
         int[] streaks;
+        int[] levels;   // per seat: SeatLevels.Normal / Kid / Pro
+
+        public override string BestKeySuffix =>
+            PlayerCount == 1 && levels != null && levels[0] != SeatLevels.Normal ? "." + SeatLevels.Tag(levels[0]).ToLowerInvariant() : "";
+
+        /// <summary>How long a critter stays up on a seat's board, relative to normal.</summary>
+        float TtlScale(int seat) => levels[seat] == SeatLevels.Kid ? 1.5f : levels[seat] == SeatLevels.Pro ? 0.75f : 1f;
+
+        /// <summary>Points for this seat: a KID never loses points.</summary>
+        int PointsFor(int player, Icons.Critter k, int team)
+        {
+            int pts = Points(k, team, player);
+            return levels[player] == SeatLevels.Kid && pts < 0 ? 0 : pts;
+        }
 
         public override bool BestIsTime => true;
         public override float RoundSeconds => finishSeconds;
@@ -43,6 +57,7 @@ namespace PlayMates
         /// distance (in hole sizes). The gaps between holes are ~0.22 hole widths across and ~0.3 hole
         /// heights down, so this covers most of a gap and nearest-wins settles the rest.</summary>
         const float NearMissPad = 0.2f;
+        const float KidNearMissPad = 0.4f;   // KID seats: taps further from a mole still count
 
         // Hole centres as fractions of the board (x right, y up), row by row from the top.
         static readonly Vector2[] Spots =
@@ -68,6 +83,8 @@ namespace PlayMates
             {
                 Scores = new int[PlayerCount];
                 streaks = new int[PlayerCount];
+                levels = new int[PlayerCount];
+                for (int s = 0; s < PlayerCount; s++) levels[s] = SeatLevels.Get(s);
                 Boards = new HoleView[PlayerCount][];
                 Huds = headers = new ZoneHeader[PlayerCount];
                 missCols = new Color[PlayerCount][];
@@ -154,9 +171,15 @@ namespace PlayMates
             foreach (int s in Scores) lead = Mathf.Max(lead, s);
             float progress = Mathf.Max(clock, Mathf.Clamp01((float)lead / Target));
 
-            foreach (var b in Boards)
-                foreach (var hv in b)
-                    if (hv.Up && --hv.Ttl <= 0) hv.Duck();
+            for (int p = 0; p < Boards.Length; p++)
+                foreach (var hv in Boards[p])
+                    if (hv.Up && --hv.Ttl <= 0)
+                    {
+                        // One of your own moles got away: a little puff of dust as it sinks, so you notice.
+                        bool escaped = !hv.Hit && hv.Kind == Icons.Critter.Mole && hv.Team == p;
+                        hv.Duck();
+                        if (escaped) Burst(p, hv.Rect, 7, missCols[p], UIParticles.Kind.Smoke, 160, 22, 0.5f, -120, 160);
+                    }
             Spawn(progress);
             RefreshLabels();
 
@@ -249,8 +272,10 @@ namespace PlayMates
             // Golden needs a floor of its own: late on Hard it would get 4 ticks, of which the 0.26 s rise
             // eats most, leaving ~0.15 s fully up. 6 ticks only lifts Hard's late game (Normal ends at 6).
             int minTtl = kind == Icons.Critter.Golden ? 6 : 4;
-            foreach (var b in Boards) b[slot].PopUp(kind, Mathf.Max(minTtl, ttl), team);
+            for (int p = 0; p < Boards.Length; p++)
+                Boards[p][slot].PopUp(kind, Mathf.Max(minTtl, Mathf.RoundToInt(ttl * TtlScale(p))), team);
             Sfx.Play(Sfx.Id.Pop, 0.45f, kind == Icons.Critter.Golden ? 1.3f : 1f);
+            if (kind == Icons.Critter.Bomb) Sfx.Play(Sfx.Id.Fuse, 0.6f);
         }
 
         protected override void OnTouch(int player, Vector2 screenPos)
@@ -276,7 +301,8 @@ namespace PlayMates
             }
             // Between holes: a near miss counts only if the nearest hole has a mole up; a tap closer to
             // an empty hole (or out on empty ground) stays inert, as before.
-            if (nearest != null && nearestD <= NearMissPad && nearest.Whackable) WhackHole(player, nearest);
+            float pad = levels[player] == SeatLevels.Kid ? KidNearMissPad : NearMissPad;
+            if (nearest != null && nearestD <= pad && nearest.Whackable) WhackHole(player, nearest);
         }
 
         /// <summary>Whack hole <paramref name="hole"/> on <paramref name="player"/>'s board. Public for tests.</summary>
@@ -292,7 +318,7 @@ namespace PlayMates
                 Burst(player, hv.Rect, 5, missCols[player], UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
                 return;
             }
-            int pts = Points(hv.Kind, hv.Team, player);
+            int pts = PointsFor(player, hv.Kind, hv.Team);
             Scores[player] += pts;
             SetStreak(player, pts > 0 ? streaks[player] + 1 : 0);
             hv.Whack();
@@ -300,6 +326,15 @@ namespace PlayMates
             var at = hv.CritterRect;
             var zone = Zones[player];
             var local = (Vector2)zone.InverseTransformPoint(hv.Rect.position) + new Vector2(0, hv.Rect.rect.height * 0.15f);
+
+            if (pts == 0)
+            {
+                // A KID tapped a bomb or someone else's mole: no points lost, just a soft "oops".
+                Sfx.Play(hv.Kind == Icons.Critter.Bomb ? Sfx.Id.Miss : Sfx.Id.Wrong, 0.5f);
+                Burst(player, hv.Kind == Icons.Critter.Bomb ? hv.Rect : at, 10, hv.Kind == Icons.Critter.Bomb ? Fx.SmokeCols : wrongCols[player],
+                    hv.Kind == Icons.Critter.Bomb ? UIParticles.Kind.Smoke : UIParticles.Kind.Circle, 260, 20, 0.5f, -150);
+                return;
+            }
 
             switch (hv.Kind)
             {
@@ -311,7 +346,7 @@ namespace PlayMates
                     Fx.Layer?.Ring(hv.Rect.position, Palette.Bad, hv.Rect.rect.width * 0.9f, 0.4f);
                     Fx.Flash(this, zone, Palette.A(Palette.Bad, 0.55f), 0.35f);
                     Shake(player, 26f);
-                    Fx.FloatText(this, zone, local, "-2", Palette.Bad, Compact ? 50 : 64, 55f);
+                    Fx.FloatText(this, zone, local, "-2", Palette.Bad, Compact ? 50 : 64, -60f);   // losses fall
                     break;
                 case Icons.Critter.Golden:
                     Sfx.Play(Sfx.Id.Golden);
@@ -328,7 +363,7 @@ namespace PlayMates
                     Haptics.Play(Haptics.Kind.Light);
                     Burst(player, at, 8, wrongCols[player], UIParticles.Kind.Circle, 380, 16, 0.4f);
                     Shake(player, 10f);
-                    Fx.FloatText(this, zone, local, pts.ToString(), Palette.Bad, Compact ? 50 : 62, 55f);
+                    Fx.FloatText(this, zone, local, pts.ToString(), Palette.Bad, Compact ? 50 : 62, -60f);   // losses fall
                     break;
                 default:
                     Sfx.Play(Sfx.Id.Whack, 1f, 1f + 0.04f * Mathf.Min(Scores[player], 10));

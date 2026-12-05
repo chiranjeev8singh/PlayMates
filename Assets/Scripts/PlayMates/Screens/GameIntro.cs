@@ -114,11 +114,13 @@ namespace PlayMates
             // ── Bottom: who's playing, difficulty, PLAY ──────────────────────────────
             var safeBottom = UI.Rect("BottomContent", safe).Anchor(Vector2.zero, new Vector2(1, Split));
 
-            // Seat strip: who is playing, in their colours ("● P1  ● P2").
+            // Seat strip: who is playing, in their colours ("● P1  ● P2"). In games with seat levels each
+            // seat is a chip you tap to cycle NORMAL → KID → PRO, so a small kid can play a grown-up.
             var seats = UI.Rect("Seats", safeBottom);
             seats.anchorMin = seats.anchorMax = new Vector2(0.5f, 1);
             seats.pivot = new Vector2(0.5f, 1);
-            float seatW = 116;
+            bool seatLevels = Info.HasSeatLevels;
+            float seatW = seatLevels ? (players >= 4 ? 160 : 176) : 116;
             seats.sizeDelta = new Vector2(seatW * players, 48);
             seats.anchoredPosition = new Vector2(0, -26);
             for (int i = 0; i < players; i++)
@@ -128,6 +130,11 @@ namespace PlayMates
                 seat.sizeDelta = new Vector2(seatW, 48);
                 seat.anchoredPosition = new Vector2(seatW * (i + 0.5f), 0);
                 var dc = PlayerStyle.Color(i);
+                if (seatLevels)
+                {
+                    BuildSeatChip(seat, i, safeBottom);
+                    continue;
+                }
                 var dot = UI.Shape(seat, (p, r) => Glyphs.SeatDot(p, new Vector2(r.xMin + 26, r.center.y), 11, dc), "Dot");
                 var name = UI.Text(seat, PlayerStyle.Name(i), 36, dc, TextLook.Plain, "Name");
                 name.alignment = TextAlignmentOptions.Left;
@@ -265,6 +272,45 @@ namespace PlayMates
 
         /// <summary>How-to-play card over a dimmed screen: three picture rows and GOT IT.
         /// Tapping outside the card also closes it.</summary>
+        /// <summary>A tappable seat chip: "● P1 ▾", or "● P1 KID" / "● P1 PRO". Each tap cycles the level
+        /// and floats a one-line explanation under the strip.</summary>
+        void BuildSeatChip(RectTransform seat, int i, RectTransform explainParent)
+        {
+            var dc = PlayerStyle.Color(i);
+            var holder = UI.Rect("Chip", seat).Stretch(6, 0, 6, 0);
+            var btn = UI.Button(holder, null, Palette.Cream, 0, 24, 0, "Button");
+            UI.Shape(btn.Content, (p, r) => Glyphs.SeatDot(p, new Vector2(r.xMin + 24, r.center.y), 10, dc), "Dot");
+            var name = UI.Text(btn.Content, PlayerStyle.Name(i), 32, dc, TextLook.Plain, "Name");
+            name.alignment = TextAlignmentOptions.Left;
+            name.rectTransform.Stretch(42, 0, 0, 0);
+            var tag = UI.Text(btn.Content, "", 26, Palette.Ink, TextLook.Plain, "Tag");
+            tag.alignment = TextAlignmentOptions.Right;
+            tag.rectTransform.Stretch(0, 0, 16, 0);
+            var caret = UI.Shape(btn.Content, (p, r) =>
+            {
+                var c = new Vector2(r.xMax - 24, r.center.y);
+                p.Polygon(new[] { c + new Vector2(-8, 6), c + new Vector2(8, 6), c + new Vector2(0, -6) }, Palette.Muted);
+            }, "Caret");
+
+            void Show(int level)
+            {
+                tag.text = SeatLevels.Tag(level);
+                caret.enabled = level == SeatLevels.Normal;   // the caret says "tap me" until a level is picked
+            }
+            Show(SeatLevels.Get(i));
+            btn.Clicked += () =>
+            {
+                int level = SeatLevels.Next(SeatLevels.Get(i));
+                SeatLevels.Set(i, level);
+                Show(level);
+                Spring.Pop(holder, 5f);
+                Haptics.Play(Haptics.Kind.Light);
+                var at = (Vector2)explainParent.InverseTransformPoint(seat.position) + new Vector2(0, -58);
+                at.x = 0;
+                Fx.FloatText(this, explainParent, at, $"{PlayerStyle.Name(i)} {SeatLevels.Explain(level)}", Palette.Ink, 28, 0f, 1.8f);
+            };
+        }
+
         public void ShowHelp(RectTransform root)
         {
             var over = UI.Rect("HelpOverlay", root).Stretch();

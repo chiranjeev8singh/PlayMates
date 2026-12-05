@@ -276,10 +276,11 @@ namespace PlayMates
             // Read what the results need from the game before it goes.
             bool raceBest = game != null && game.BestIsTime;
             float raceSeconds = raceBest && game.ReachedTarget ? game.RoundSeconds : -1f;
+            string bestSuffix = game != null ? game.BestKeySuffix : "";
             if (game != null) Destroy(game.gameObject);
             if (Game == game) Game = null;
             fx.Clear();
-            results = BuildResults(scores, winner, raceBest, raceSeconds);
+            results = BuildResults(scores, winner, raceBest, raceSeconds, bestSuffix);
             wipe.SetAsLastSibling();
             yield return Ease.Tween(0.25f, k => wipeG.color = new Color(1, 1, 1, 1 - k), Ease.Linear);
             Destroy(wipe.gameObject);
@@ -296,7 +297,7 @@ namespace PlayMates
 
         /// <param name="raceBest">Solo best is the fastest time to the target (Whack-a-Mole).</param>
         /// <param name="raceSeconds">This round's time to the target, or -1 if it ran out of time.</param>
-        RectTransform BuildResults(int[] scores, int winner, bool raceBest = false, float raceSeconds = -1f)
+        RectTransform BuildResults(int[] scores, int winner, bool raceBest = false, float raceSeconds = -1f, string bestSuffix = "")
         {
             int n = scores.Length;
             var app = AppRoot.Instance;
@@ -315,7 +316,7 @@ namespace PlayMates
             if (n == 1 && raceBest)
             {
                 // A race to the target: the best is the fastest time, and only a finished race counts.
-                string key = $"pm.besttime.{Info.Id}";
+                string key = $"pm.besttime.{Info.Id}{bestSuffix}";
                 float best = PlayerPrefs.GetFloat(key, -1f);
                 float time = raceSeconds;
                 if (time > 0 && (best < 0 || time < best))

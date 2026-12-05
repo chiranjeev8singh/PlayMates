@@ -44,6 +44,8 @@ namespace PlayMates
         public virtual bool BestIsTime => false;
         /// <summary>How long the round took, in seconds, or -1 if the game doesn't track it.</summary>
         public virtual float RoundSeconds => -1;
+        /// <summary>Appended to the solo best-time key, so a KID or PRO run keeps its own best.</summary>
+        public virtual string BestKeySuffix => "";
         /// <summary>The scores the round finished with.</summary>
         public int[] FinalScores { get; private set; }
         /// <summary>The round ended because somebody reached <see cref="ScoreTarget"/> (not the clock).</summary>

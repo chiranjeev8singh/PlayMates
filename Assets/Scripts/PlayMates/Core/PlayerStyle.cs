@@ -76,4 +76,20 @@ namespace PlayMates
         /// <summary>The darker tone used for shapes drawn on the player's zone (holes, pills).</summary>
         public static Color Tone(int i, float k = 0.22f) => Palette.Darken(Color(i), k);
     }
+
+    /// <summary>
+    /// A per-seat handicap, so a small kid can play a grown-up: NORMAL, KID (no minus points, moles stay
+    /// longer, taps near a mole still count) or PRO (moles leave sooner). Remembered per seat.
+    /// </summary>
+    public static class SeatLevels
+    {
+        public const int Normal = 0, Kid = 1, Pro = 2;
+        public static int Get(int seat) => Mathf.Clamp(PlayerPrefs.GetInt($"pm.seatlevel.{seat}", Normal), 0, 2);
+        public static void Set(int seat, int level) => PlayerPrefs.SetInt($"pm.seatlevel.{seat}", Mathf.Clamp(level, 0, 2));
+        public static int Next(int level) => level == Normal ? Kid : level == Kid ? Pro : Normal;
+        /// <summary>Short tag for a seat chip ("" for NORMAL).</summary>
+        public static string Tag(int level) => level == Kid ? "KID" : level == Pro ? "PRO" : "";
+        public static string Explain(int level) => level == Kid ? "KID: no minus points, slower moles"
+                                                 : level == Pro ? "PRO: faster moles" : "NORMAL";
+    }
 }
