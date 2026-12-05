@@ -210,15 +210,16 @@ namespace PlayMates
                     WhackHole(player, hv);
                     return;
                 }
-                if (!hv.Whackable || r.width <= 0 || r.height <= 0) continue;
+                if (r.width <= 0 || r.height <= 0) continue;
                 // How far outside the hole the tap landed, in hole sizes.
                 float dx = Mathf.Max(Mathf.Max(r.xMin - local.x, local.x - r.xMax), 0f) / r.width;
                 float dy = Mathf.Max(Mathf.Max(r.yMin - local.y, local.y - r.yMax), 0f) / r.height;
                 float d = Mathf.Max(dx, dy);
                 if (d < nearestD) { nearestD = d; nearest = hv; }
             }
-            // Between holes: only a near miss on a mole that is up counts; empty ground stays inert.
-            if (nearest != null && nearestD <= NearMissPad) WhackHole(player, nearest);
+            // Between holes: a near miss counts only if the nearest hole has a mole up; a tap closer to
+            // an empty hole (or out on empty ground) stays inert, as before.
+            if (nearest != null && nearestD <= NearMissPad && nearest.Whackable) WhackHole(player, nearest);
         }
 
         /// <summary>Whack hole <paramref name="hole"/> on <paramref name="player"/>'s board. Public for tests.</summary>
