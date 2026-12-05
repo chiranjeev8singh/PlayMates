@@ -168,7 +168,7 @@ namespace PlayMates
             {
                 lights[i].Redraw();
                 headers[i].SetTimer($"{Round}/{Rounds}", false);
-                headers[i].SetPips(Mathf.Min(Round, Rounds), Rounds);
+                headers[i].SetPips(State == Phase.RoundOver || Done ? Round : Round - 1, Rounds);   // rounds finished
                 headers[i].SetScore(Scores[i]);
                 var l = mainLabels[i];
                 l.alpha = 1;

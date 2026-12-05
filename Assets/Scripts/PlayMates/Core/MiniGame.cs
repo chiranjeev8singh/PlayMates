@@ -310,7 +310,7 @@ namespace PlayMates
                 if (h == null) continue;
                 float progress = ScoreTarget > 0 ? (float)scores[i] / ScoreTarget : best > 0 ? (float)scores[i] / best : 0f;
                 if (!HudPips) h.SetProgress(Mathf.Clamp01(progress), ScoreTarget > 0 && scores[i] >= ScoreTarget * 0.8f);
-                h.SetLeader(HudCrown && i == leader);
+                if (!Done) h.SetLeader(HudCrown && i == leader);
             }
         }
 
@@ -339,7 +339,7 @@ namespace PlayMates
         readonly HudTrack track;
         readonly RectTransform crown;
         int lastScore = int.MinValue;
-        bool isLeader;
+        bool isLeader, highlighted;
         readonly Color col, pill, ink;
 
         /// <summary>Space the corner read-out takes at the bottom of a zone.</summary>
@@ -426,6 +426,7 @@ namespace PlayMates
                 score.color = down ? Palette.Cream : col;
                 scorePill.StartCoroutineSafe(Ease.Delay(down ? 0.35f : 0.25f, () =>
                 {
+                    if (highlighted) return;   // the win moment's white pill stays white
                     if (scorePill) scorePill.SetFill(pill);
                     if (score) score.color = ink;
                 }));
@@ -447,9 +448,12 @@ namespace PlayMates
         /// <summary>The winner's pill: white face, seat-colour digits, so it pops at the win moment.</summary>
         public void Highlight()
         {
+            highlighted = true;
+            isLeader = false;
+            crown.localScale = Vector3.zero;   // the win moment drops its own, bigger crown
+            Spring.On(crown).SetRest(Vector3.zero);
             scorePill.SetFill(Palette.Cream);
             score.color = col;
-            lastScore = int.MaxValue;   // no later flash resets it
         }
 
         /// <summary>Round pips ("●●○") in place of the progress track.</summary>

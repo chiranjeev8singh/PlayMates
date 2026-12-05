@@ -117,8 +117,8 @@ namespace PlayMates
                 return b;
             }
             Row("RESUME", Palette.Hex(0x3DBE7A), Palette.Cream, -140, Resume, (p, r) => PlayGlyph(p, r, Palette.Cream));
-            var restart = Row("RESTART", Palette.Paper, Palette.Ink, -264, () => { SetPaused(false); AppRoot.Instance.Go(NewRound); }, (p, r) => Glyphs.Replay(p, r, Palette.Ink));
-            var home = Row("HOME", Palette.Paper, Palette.Ink, -388, () => { SetPaused(false); Closed?.Invoke(); }, (p, r) => Glyphs.House(p, r, Palette.Ink));
+            var restart = Row("RESTART", Palette.Paper, Palette.Ink, -264, () => AppRoot.Instance.Go(NewRound), (p, r) => Glyphs.Replay(p, r, Palette.Ink));
+            var home = Row("HOME", Palette.Paper, Palette.Ink, -388, () => Closed?.Invoke(), (p, r) => Glyphs.House(p, r, Palette.Ink));
             foreach (var b in new[] { restart, home })
                 b.Content.Find("Label").GetComponent<TextMeshProUGUI>().fontSharedMaterial = Fonts.Get(TextLook.Plain);
             card.localScale = Vector3.one * 0.7f;
@@ -143,6 +143,7 @@ namespace PlayMates
         /// <summary>Start a fresh round of the same game. Public for tests.</summary>
         public void NewRound()
         {
+            StopAllCoroutines();   // an old round's end sequence must never touch the new round
             if (results != null) { Destroy(results.gameObject); results = null; }
             if (pauseSheet != null) { Destroy(pauseSheet.gameObject); pauseSheet = null; }
             SetPaused(false);
@@ -176,10 +177,11 @@ namespace PlayMates
             // The win moment (about 1.6 s): play freezes, the winner's score pill grows in their own zone
             // with a crown and a star burst, the others dim, and a wipe in the winner's colour leads
             // into the results. A round the clock ended says "TIME'S UP!" first.
+            var game = Game;
             close.transform.parent.gameObject.SetActive(false);
             Haptics.Play(Haptics.Kind.Heavy);
             int winner = WinnerOf(scores);
-            bool timedOut = !Game.ReachedTarget;
+            bool timedOut = !game.ReachedTarget;
             if (timedOut)
             {
                 Sfx.Play(Sfx.Id.Beep, 1f, 0.8f, 0);
@@ -193,12 +195,12 @@ namespace PlayMates
             }
 
             Vector3 wipeFrom = area.position;
-            if (winner >= 0 && Game.Huds != null && Game.Huds[winner] != null)
+            if (winner >= 0 && game.Huds != null && game.Huds[winner] != null)
             {
-                var zone = Game.ZoneOf(winner);
-                for (int i = 0; i < scores.Length && i < Game.Huds.Length; i++) Game.Huds[i]?.SetScore(scores[i]);
-                Game.Huds[winner].Highlight();
-                var pill = Game.Huds[winner].ScoreRect;
+                var zone = game.ZoneOf(winner);
+                for (int i = 0; i < scores.Length && i < game.Huds.Length; i++) game.Huds[i]?.SetScore(scores[i]);
+                game.Huds[winner].Highlight();
+                var pill = game.Huds[winner].ScoreRect;
                 Sfx.Play(Sfx.Id.Golden);
                 // Everyone else: a scrim and a kind word, facing them.
                 int runnerUp = -1;
@@ -207,10 +209,10 @@ namespace PlayMates
                 for (int i = 0; i < scores.Length; i++)
                 {
                     if (i == winner) continue;
-                    var z = Game.ZoneOf(i);
+                    var z = game.ZoneOf(i);
                     var scrim = UI.Box(z, Palette.A(Palette.Shade, 0.45f), 0, "LoseScrim");
                     scrim.color = new Color(1, 1, 1, 0);   // a tint over the fill: fades the scrim in
-                    var word = UI.Text(z, i == runnerUp ? "SO CLOSE!" : "NICE TRY!", Game.Compact ? 48 : 60, Palette.A(Palette.Cream, 0.85f), TextLook.Outline, "LoseWord");
+                    var word = UI.Text(z, i == runnerUp ? "SO CLOSE!" : "NICE TRY!", game.Compact ? 48 : 60, Palette.A(Palette.Cream, 0.85f), TextLook.Outline, "LoseWord");
                     word.rectTransform.localScale = Vector3.zero;
                     StartCoroutine(Ease.Tween(0.3f, k =>
                     {
@@ -222,14 +224,18 @@ namespace PlayMates
                 // The winner's pill slides to the middle of their zone and grows.
                 pill.SetParent(zone, true);
                 pill.SetAsLastSibling();
+                // Centre the pivot (the corner pill is left-pivoted) without moving it, so it grows from its middle.
+                var wc = pill.TransformPoint(pill.rect.center);
+                pill.pivot = new Vector2(0.5f, 0.5f);
+                pill.position += wc - pill.TransformPoint(pill.rect.center);
                 Vector3 start = pill.localPosition;
-                Vector3 end = (Vector3)zone.rect.center + new Vector3(0, Game.Compact ? 20 : 40, 0);
+                Vector3 end = (Vector3)zone.rect.center + new Vector3(0, game.Compact ? 20 : 40, 0);
                 var spring = Spring.On(pill);
-                var youWin = UI.Text(zone, "YOU WIN!", Game.Compact ? 52 : 68, Palette.Cream, TextLook.Outline, "YouWin");
+                var youWin = UI.Text(zone, "YOU WIN!", game.Compact ? 52 : 68, Palette.Cream, TextLook.Outline, "YouWin");
                 var yrt = youWin.rectTransform;
                 yrt.anchorMin = yrt.anchorMax = new Vector2(0.5f, 0.5f);
                 yrt.sizeDelta = new Vector2(500, 90);
-                yrt.anchoredPosition = (Vector2)end - zone.rect.center + new Vector2(0, Game.Compact ? -80 : -110);
+                yrt.anchoredPosition = (Vector2)end - zone.rect.center + new Vector2(0, game.Compact ? -80 : -110);
                 yrt.localScale = Vector3.zero;
                 var crown = UI.Rect("WinCrown", pill);
                 crown.anchorMin = crown.anchorMax = new Vector2(0.5f, 1f);
@@ -267,8 +273,8 @@ namespace PlayMates
             Sfx.Play(Sfx.Id.Whoosh);
             yield return Ease.Tween(0.45f, k => { radius = reach * k + 4; wipeG.Redraw(); }, Ease.InCubic);
 
-            if (Game != null) Destroy(Game.gameObject);
-            Game = null;
+            if (game != null) Destroy(game.gameObject);
+            if (Game == game) Game = null;
             fx.Clear();
             results = BuildResults(scores, winner);
             wipe.SetAsLastSibling();

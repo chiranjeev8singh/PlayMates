@@ -196,14 +196,16 @@ namespace PlayMates
             if (!string.IsNullOrEmpty(Info.Chip))
             {
                 var c1 = UI.Rect("Target", chips);
-                c1.anchorMin = new Vector2(0, 0);
-                c1.anchorMax = new Vector2(0.5f, 1);
+                c1.anchorMin = new Vector2(players == 1 ? 0.25f : 0, 0);
+                c1.anchorMax = new Vector2(players == 1 ? 0.75f : 0.5f, 1);
                 c1.offsetMin = new Vector2(0, 0);
                 c1.offsetMax = new Vector2(-8, 0);
                 UI.Chunky(c1, Palette.Cream, 28, 0, "Pill");
                 UI.Text(c1, Info.Chip, 30, Palette.Ink, TextLook.Plain, "Label");
             }
+            bool solo = players == 1;   // a series needs rivals
             var c2 = UI.Rect("BestOf", chips);
+            c2.gameObject.SetActive(!solo);
             c2.anchorMin = new Vector2(string.IsNullOrEmpty(Info.Chip) ? 0.25f : 0.5f, 0);
             c2.anchorMax = new Vector2(string.IsNullOrEmpty(Info.Chip) ? 0.75f : 1f, 1);
             c2.offsetMin = new Vector2(8, 0);
