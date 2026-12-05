@@ -38,9 +38,18 @@ namespace PlayMates
 
         public RectTransform Rect => rt;
 
+        /// <summary>Can be whacked now: up and not yet hit, or still mostly visible in the first moment
+        /// of ducking back down (a short grace, so a tap on a mole you can clearly see still counts).</summary>
+        public bool Whackable => !Hit && (Up || (rise > GraceRise && dur > 0 && to == 0));
+        const float GraceRise = 0.5f;   // the duck eases in, so this is the first ~0.13 s of the 0.18 s sink
+
+        /// <summary>Anything of the critter is showing (rising, up, or still sinking).</summary>
+        public bool Visible => rise > 0.01f || dur > 0;
+
         /// <summary>The critter's picture changes over time (golden sparkles, bomb spark, dizzy stars),
         /// so its mesh has to be rebuilt every frame. A plain mole only moves, which needs no rebuild.</summary>
         bool AnimatedPicture => Hit || Kind != Icons.Critter.Mole;
+
         /// <summary>The critter, for aiming effects.</summary>
         public RectTransform CritterRect => critterRT;
 

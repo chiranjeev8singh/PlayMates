@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 
 namespace PlayMates
@@ -25,6 +24,15 @@ namespace PlayMates
         ZoneHeader[] headers;
         float acc;
         int lastSecond = -1;
+        int shownSecs = -1;
+        bool shownHurry;
+        Color[][] missCols, wrongCols;              // per player, built once (Burst keeps no reference)
+        readonly List<int> freeSlots = new List<int>(9);
+
+        /// <summary>A tap just outside every hole still whacks the nearest whackable mole within this
+        /// distance (in hole sizes). The gaps between holes are ~0.22 hole widths across and ~0.3 hole
+        /// heights down, so this covers most of a gap and nearest-wins settles the rest.</summary>
+        const float NearMissPad = 0.2f;
 
         // Hole centres as fractions of the board (x right, y up), row by row from the top.
         static readonly Vector2[] Spots =
@@ -51,6 +59,8 @@ namespace PlayMates
                 Scores = new int[PlayerCount];
                 Boards = new HoleView[PlayerCount][];
                 headers = new ZoneHeader[PlayerCount];
+                missCols = new Color[PlayerCount][];
+                wrongCols = new Color[PlayerCount][];
             }
 
             // Single player: the header shares the top-left corner with the close button.
@@ -64,6 +74,8 @@ namespace PlayMates
             fitter.aspectMode = UnityEngine.UI.AspectRatioFitter.AspectMode.FitInParent;
             fitter.aspectRatio = PlayerCount == 1 ? 0.75f : Compact ? 0.62f : 1.05f;
             var ground = PlayerStyle.Color(i);
+            missCols[i] = new[] { Palette.Darken(ground, 0.2f), Palette.Darken(ground, 0.35f) };
+            wrongCols[i] = new[] { Palette.Cream, Palette.Darken(ground, 0.3f) };
 
             // Loosely scattered round holes (same spots on every board, so it stays fair).
             var holes = new HoleView[9];
@@ -95,9 +107,13 @@ namespace PlayMates
         {
             int secs = Mathf.CeilToInt(TicksLeft / 10f);
             bool hurry = Begun && secs <= 5;
+            // The timer only changes once a second; re-setting it every tick rebuilt its pill mesh 10x/s.
+            bool timerChanged = secs != shownSecs || hurry != shownHurry;
+            shownSecs = secs;
+            shownHurry = hurry;
             for (int i = 0; i < PlayerCount; i++)
             {
-                headers[i].SetTimer(secs.ToString(), hurry);
+                if (timerChanged) headers[i].SetTimer(secs.ToString(), hurry);
                 headers[i].SetScore(Scores[i]);
             }
             if (hurry && secs != lastSecond && secs > 0) Sfx.Play(Sfx.Id.Tick, 1f, 1.2f, 0f);
@@ -126,7 +142,14 @@ namespace PlayMates
             Spawn(progress);
             RefreshLabels();
 
-            if (TicksLeft <= 0 || Scores.Any(s => s >= Target)) Finish(Scores);
+            if (TicksLeft <= 0 || AnyAtTarget()) Finish(Scores);
+        }
+
+        bool AnyAtTarget()
+        {
+            foreach (int s in Scores)
+                if (s >= Target) return true;
+            return false;
         }
 
         /// <summary>Pops one critter into the same hole on every board, getting faster over time.</summary>
@@ -135,11 +158,26 @@ namespace PlayMates
             float chance = (0.2f + 0.2f * progress) / Speed;   // ~2/s → ~4/s
             int maxUp = 3 + (int)(progress * 2.5f);           // 3 → 5 at once
             if (Random.value >= chance) return;
-            if (Boards.Any(b => b.Count(h => h.Up) >= maxUp)) return;
+            foreach (var b in Boards)
+            {
+                int up = 0;
+                foreach (var hv in b)
+                    if (hv.Up) up++;
+                if (up >= maxUp) return;
+            }
 
-            var free = new List<int>();
+            // A hole is free once it is empty on every board. "Empty" means fully sunk, not just ducking:
+            // popping into a hole that is still sinking on one board would show the new critter there
+            // sooner (it rises from part-way up) and swap the old one's picture mid-animation.
+            var free = freeSlots;
+            free.Clear();
             for (int h = 0; h < 9; h++)
-                if (Boards.All(b => !b[h].Up)) free.Add(h);
+            {
+                bool empty = true;
+                foreach (var b in Boards)
+                    if (b[h].Up || b[h].Visible) { empty = false; break; }
+                if (empty) free.Add(h);
+            }
             if (free.Count == 0) return;
             int slot = free[Random.Range(0, free.Count)];
 
@@ -151,18 +189,36 @@ namespace PlayMates
             // Whose mole: any player's colour; alone, your colour or a grey decoy.
             int team = PlayerCount > 1 ? Random.Range(0, PlayerCount) : (Random.value < 0.65f ? 0 : -2);
 
-            foreach (var b in Boards) b[slot].PopUp(kind, Mathf.Max(4, ttl), team);
+            // Golden needs a floor of its own: late on Hard it would get 4 ticks, of which the 0.26 s rise
+            // eats most, leaving ~0.15 s fully up. 6 ticks only lifts Hard's late game (Normal ends at 6).
+            int minTtl = kind == Icons.Critter.Golden ? 6 : 4;
+            foreach (var b in Boards) b[slot].PopUp(kind, Mathf.Max(minTtl, ttl), team);
             Sfx.Play(Sfx.Id.Pop, 0.45f, kind == Icons.Critter.Golden ? 1.3f : 1f);
         }
 
         protected override void OnTouch(int player, Vector2 screenPos)
         {
+            HoleView nearest = null;
+            float nearestD = float.MaxValue;
             foreach (var hv in Boards[player])
-                if (Contains(hv.Rect, screenPos))
+            {
+                // Local point in the hole's own space (handles the 180-degree zones).
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(hv.Rect, screenPos, null, out var local)) continue;
+                var r = hv.Rect.rect;
+                if (r.Contains(local))
                 {
                     WhackHole(player, hv);
                     return;
                 }
+                if (!hv.Whackable || r.width <= 0 || r.height <= 0) continue;
+                // How far outside the hole the tap landed, in hole sizes.
+                float dx = Mathf.Max(Mathf.Max(r.xMin - local.x, local.x - r.xMax), 0f) / r.width;
+                float dy = Mathf.Max(Mathf.Max(r.yMin - local.y, local.y - r.yMax), 0f) / r.height;
+                float d = Mathf.Max(dx, dy);
+                if (d < nearestD) { nearestD = d; nearest = hv; }
+            }
+            // Between holes: only a near miss on a mole that is up counts; empty ground stays inert.
+            if (nearest != null && nearestD <= NearMissPad) WhackHole(player, nearest);
         }
 
         /// <summary>Whack hole <paramref name="hole"/> on <paramref name="player"/>'s board. Public for tests.</summary>
@@ -170,11 +226,11 @@ namespace PlayMates
 
         void WhackHole(int player, HoleView hv)
         {
-            if (!hv.Up || hv.Hit)
+            if (!hv.Whackable)
             {
                 // Miss: a little puff of dirt.
                 Sfx.Play(Sfx.Id.Miss, 0.7f);
-                Burst(player, hv.Rect, 5, new[] { Palette.Darken(hv.Ground, 0.2f), Palette.Darken(hv.Ground, 0.35f) }, UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
+                Burst(player, hv.Rect, 5, missCols[player], UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
                 return;
             }
             int pts = Points(hv.Kind, hv.Team, player);
@@ -210,7 +266,7 @@ namespace PlayMates
                     // Somebody else's mole.
                     Sfx.Play(Sfx.Id.Wrong, 0.8f);
                     Haptics.Play(Haptics.Kind.Error);
-                    Burst(player, at, 8, new[] { Palette.Cream, Palette.Darken(PlayerStyle.Color(player), 0.3f) }, UIParticles.Kind.Circle, 380, 16, 0.4f);
+                    Burst(player, at, 8, wrongCols[player], UIParticles.Kind.Circle, 380, 16, 0.4f);
                     Shake(player, 10f);
                     Fx.FloatText(this, zone, local, "-1", Palette.Ink, Compact ? 50 : 62, 55f);
                     break;
@@ -223,6 +279,10 @@ namespace PlayMates
                     Fx.FloatText(this, zone, local, "+1", Palette.Cream, Compact ? 50 : 62, 55f);
                     break;
             }
+
+            // First to the target wins on the tap that gets there, not at the next 0.1 s tick
+            // (where a second player could still catch up or overtake inside the same tick).
+            if (Scores[player] >= Target) Finish(Scores);
         }
     }
 }
