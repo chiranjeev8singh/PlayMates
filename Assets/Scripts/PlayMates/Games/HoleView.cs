@@ -29,7 +29,7 @@ namespace PlayMates
 
         Color? teamColor;
         RectTransform rt, critterRT;
-        ShapeGraphic critter, shade;
+        ShapeGraphic critter, shade, maskShape;
 
         // Rise animation: 0 = hidden below the rim, 1 = fully up.
         float rise, from, to, t, dur;
@@ -37,6 +37,10 @@ namespace PlayMates
         float squashT = -1, upTime;
 
         public RectTransform Rect => rt;
+
+        /// <summary>The critter's picture changes over time (golden sparkles, bomb spark, dizzy stars),
+        /// so its mesh has to be rebuilt every frame. A plain mole only moves, which needs no rebuild.</summary>
+        bool AnimatedPicture => Hit || Kind != Icons.Critter.Mole;
         /// <summary>The critter, for aiming effects.</summary>
         public RectTransform CritterRect => critterRT;
 
@@ -86,7 +90,7 @@ namespace PlayMates
             clip.anchorMin = new Vector2(-0.2f, 0f);
             clip.anchorMax = new Vector2(1.2f, 1.6f);
             clip.offsetMin = clip.offsetMax = Vector2.zero;
-            var maskShape = clip.gameObject.AddComponent<ShapeGraphic>();
+            maskShape = clip.gameObject.AddComponent<ShapeGraphic>();
             maskShape.raycastTarget = false;
             maskShape.Paint = (p, r) =>
             {
@@ -182,8 +186,7 @@ namespace PlayMates
             if (visible)
             {
                 upTime += Time.deltaTime;
-                critter.Redraw();   // golden sparkles, bomb spark and dizzy stars animate
-                shade.Redraw();     // the shadow stays put while the critter moves
+                if (AnimatedPicture) critter.Redraw();   // golden sparkles, bomb spark and dizzy stars animate
             }
             if (dur > 0)
             {
@@ -210,14 +213,26 @@ namespace PlayMates
                 critterRT.localEulerAngles = new Vector3(0, 0, Mathf.Sin(upTime * 5f) * 8f);
             }
             if (!Up || Hit || dur > 0)
-                critterRT.localEulerAngles = new Vector3(0, 0, Mathf.MoveTowardsAngle(critterRT.localEulerAngles.z, 0, 120f * Time.deltaTime));
+            {
+                float z = critterRT.localEulerAngles.z;
+                if (z != 0f) critterRT.localEulerAngles = new Vector3(0, 0, Mathf.MoveTowardsAngle(z, 0, 120f * Time.deltaTime));
+            }
         }
 
         void Place()
         {
             critterRT.anchoredPosition = new Vector2(0, Mathf.LerpUnclamped(-HideDepth * HeadR(rt.rect), 0f, rise));
-            critter.enabled = rise > 0.01f || dur > 0;
-            if (shade != null) shade.enabled = critter.enabled;   // never draw the shadow unmasked   // nothing can peek out while hidden
+            bool visible = rise > 0.01f || dur > 0;
+            critter.enabled = visible;   // nothing can peek out while hidden
+            if (shade != null)
+            {
+                shade.enabled = visible;   // never draw the shadow unmasked
+                shade.Redraw();            // the shadow stays fixed to the hole, so it is drawn against the offset
+            }
+            // An idle hole skips its stencil mask entirely (write + pop passes, and the batch breaks
+            // around them). Only the graphic is switched off: with the Mask component disabled
+            // instead, the white mask shape would render.
+            if (maskShape != null) maskShape.enabled = visible;
         }
 
         void OnRectTransformDimensionsChange()
