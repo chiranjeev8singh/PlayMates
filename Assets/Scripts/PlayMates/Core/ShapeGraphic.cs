@@ -32,6 +32,15 @@ namespace PlayMates
         readonly VertexHelper vh;
         readonly Color tint;
 
+        // Reusable point buffers so the common shapes don't allocate on every redraw (UI meshes are
+        // only built on the main thread). Each one is filled and consumed by Polygon straight away;
+        // Polygon never draws another shape, so nothing can overwrite a buffer while it is in use.
+        // Ring still builds its own list: Polyline draws Circles while it walks the points.
+        static readonly List<Vector2> ellipseBuf = new List<Vector2>(80);
+        static readonly List<Vector2> quadBuf = new List<Vector2>(4);
+        static readonly List<Vector2> starBuf = new List<Vector2>(32);
+        static readonly List<Vector2> roundBuf = new List<Vector2>(72);
+
         public Painter(VertexHelper vh, Color tint)
         {
             this.vh = vh;
@@ -88,6 +97,14 @@ namespace PlayMates
         public static List<Vector2> EllipsePoints(Vector2 c, float rx, float ry, float a0 = 0, float a1 = Mathf.PI * 2, int seg = 48)
         {
             var pts = new List<Vector2>(seg + 1);
+            EllipsePoints(pts, c, rx, ry, a0, a1, seg);
+            return pts;
+        }
+
+        /// <summary>Same points as the list-returning overload, written into <paramref name="pts"/> (cleared first).</summary>
+        public static void EllipsePoints(List<Vector2> pts, Vector2 c, float rx, float ry, float a0, float a1, int seg)
+        {
+            pts.Clear();
             bool full = Mathf.Approximately(a1 - a0, Mathf.PI * 2);
             int count = full ? seg : seg + 1;
             for (int k = 0; k < count; k++)
@@ -95,36 +112,46 @@ namespace PlayMates
                 float a = Mathf.Lerp(a0, a1, (float)k / seg);
                 pts.Add(c + new Vector2(Mathf.Cos(a) * rx, Mathf.Sin(a) * ry));
             }
-            return pts;
         }
 
-        public void Ellipse(Vector2 c, float rx, float ry, Color col) =>
-            Polygon(EllipsePoints(c, rx, ry, seg: Mathf.Clamp((int)(Mathf.Max(rx, ry) * 0.6f), 16, 72)), col, c);
+        public void Ellipse(Vector2 c, float rx, float ry, Color col)
+        {
+            EllipsePoints(ellipseBuf, c, rx, ry, 0, Mathf.PI * 2, Mathf.Clamp((int)(Mathf.Max(rx, ry) * 0.6f), 16, 72));
+            Polygon(ellipseBuf, col, c);
+        }
 
         public void Circle(Vector2 c, float r, Color col) => Ellipse(c, r, r, col);
 
-        public void Rect(Rect r, Color col) =>
-            Polygon(new[] { new Vector2(r.xMin, r.yMin), new Vector2(r.xMax, r.yMin), new Vector2(r.xMax, r.yMax), new Vector2(r.xMin, r.yMax) }, col, r.center);
+        public void Rect(Rect r, Color col)
+        {
+            var pts = quadBuf;
+            pts.Clear();
+            pts.Add(new Vector2(r.xMin, r.yMin)); pts.Add(new Vector2(r.xMax, r.yMin));
+            pts.Add(new Vector2(r.xMax, r.yMax)); pts.Add(new Vector2(r.xMin, r.yMax));
+            Polygon(pts, col, r.center);
+        }
 
         public void RoundedRect(Rect r, float radius, Color col)
         {
             radius = Mathf.Clamp(radius, 0, Mathf.Min(r.width, r.height) / 2f);
             if (radius < 0.5f) { Rect(r, col); return; }
-            var pts = new List<Vector2>();
+            var pts = roundBuf;
+            pts.Clear();
             int seg = Mathf.Clamp((int)(radius * 0.4f), 4, 16);
-            void Corner(Vector2 c, float a0)
-            {
-                for (int k = 0; k <= seg; k++)
-                {
-                    float a = a0 + Mathf.PI / 2 * k / seg;
-                    pts.Add(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius);
-                }
-            }
-            Corner(new Vector2(r.xMax - radius, r.yMin + radius), -Mathf.PI / 2);
-            Corner(new Vector2(r.xMax - radius, r.yMax - radius), 0);
-            Corner(new Vector2(r.xMin + radius, r.yMax - radius), Mathf.PI / 2);
-            Corner(new Vector2(r.xMin + radius, r.yMin + radius), Mathf.PI);
+            Corner(pts, new Vector2(r.xMax - radius, r.yMin + radius), -Mathf.PI / 2, radius, seg);
+            Corner(pts, new Vector2(r.xMax - radius, r.yMax - radius), 0, radius, seg);
+            Corner(pts, new Vector2(r.xMin + radius, r.yMax - radius), Mathf.PI / 2, radius, seg);
+            Corner(pts, new Vector2(r.xMin + radius, r.yMin + radius), Mathf.PI, radius, seg);
             Polygon(pts, col, r.center);
+        }
+
+        static void Corner(List<Vector2> pts, Vector2 c, float a0, float radius, int seg)
+        {
+            for (int k = 0; k <= seg; k++)
+            {
+                float a = a0 + Mathf.PI / 2 * k / seg;
+                pts.Add(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius);
+            }
         }
 
         /// <summary>Thick anti-aliased line segment.</summary>
@@ -159,7 +186,8 @@ namespace PlayMates
 
         public void Star(Vector2 c, float outer, float inner, Color col, int points = 8, float rotation = 0)
         {
-            var pts = new List<Vector2>();
+            var pts = starBuf;
+            pts.Clear();
             for (int k = 0; k < points * 2; k++)
             {
                 float a = Mathf.PI * 2 * k / (points * 2) + Mathf.PI / 2 + rotation;
@@ -192,7 +220,10 @@ namespace PlayMates
             float cs = Mathf.Cos(angle), sn = Mathf.Sin(angle);
             Vector2 R(float x, float y) => c + new Vector2(x * cs - y * sn, x * sn + y * cs);
             float hx = size.x / 2, hy = size.y / 2 * flip;
-            Polygon(new[] { R(-hx, -hy), R(hx, -hy), R(hx, hy), R(-hx, hy) }, col, c);
+            var pts = quadBuf;
+            pts.Clear();
+            pts.Add(R(-hx, -hy)); pts.Add(R(hx, -hy)); pts.Add(R(hx, hy)); pts.Add(R(-hx, hy));
+            Polygon(pts, col, c);
         }
 
         /// <summary>Ring drawn as one strip of quads with feathered edges (cheaper than Ring for effects).</summary>

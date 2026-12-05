@@ -12,6 +12,18 @@ namespace PlayMates
         static Color Ink => Palette.Ink;
         static readonly Color White = Color.white;
 
+        // Shared scratch data so animated critters (redrawn every frame) don't allocate.
+        static readonly float[] Sides = { -1f, 1f };
+        static readonly Vector2[] fuseBuf = new Vector2[3];
+        static readonly List<Vector2> domeBuf = new List<Vector2>(24);
+        static readonly List<Vector2> crownBuf = new List<Vector2>(7);
+        static readonly Vector2[] CrownShape =
+        {
+            new Vector2(-0.5f, 0), new Vector2(-0.58f, 0.55f), new Vector2(-0.26f, 0.26f), new Vector2(0, 0.66f),
+            new Vector2(0.26f, 0.26f), new Vector2(0.58f, 0.55f), new Vector2(0.5f, 0),
+        };
+        static readonly int[] CrownTips = { 1, 3, 5 };
+
         // ── Whack-a-Mole critters ────────────────────────────────────────────────────────
 
         /// <summary>Draws a critter whose head is centred on <paramref name="c"/> for a hole of height
@@ -40,14 +52,14 @@ namespace PlayMates
             }
 
             // Ears (behind the head).
-            foreach (float sx in new[] { -1f, 1f })
+            foreach (float sx in Sides)
                 p.OutlinedCircle(c + new Vector2(sx * r * 0.72f, r * 0.68f), r * 0.24f, body, o);
             // Body column + head, outlined.
             p.Rect(new Rect(c.x - r - o, c.y - bd, 2 * (r + o), bd), Ink);
             p.Circle(c, r + o, Ink);
             p.Rect(new Rect(c.x - r, c.y - bd, 2 * r, bd), body);
             p.Circle(c, r, body);
-            foreach (float sx in new[] { -1f, 1f })
+            foreach (float sx in Sides)
                 p.Circle(c + new Vector2(sx * r * 0.72f, r * 0.68f), r * 0.11f, Palette.Nose);   // inner ear
 
             // Belly / muzzle patch.
@@ -55,11 +67,11 @@ namespace PlayMates
             if (bd > r * 0.42f) p.Rect(new Rect(c.x - r * 0.55f, c.y - bd, r * 1.1f, bd - r * 0.42f), belly);
 
             // Cheeks.
-            foreach (float sx in new[] { -1f, 1f })
+            foreach (float sx in Sides)
                 p.Ellipse(c + new Vector2(sx * r * 0.62f, -r * 0.2f), r * 0.16f, r * 0.1f, Palette.A(Palette.Nose, 0.7f));
 
             // Eyes.
-            foreach (float sx in new[] { -1f, 1f })
+            foreach (float sx in Sides)
             {
                 var e = c + new Vector2(sx * r * 0.36f, r * 0.2f);
                 if (hit)
@@ -114,7 +126,8 @@ namespace PlayMates
         static void HardHat(Painter p, Vector2 c, float r, Color col)
         {
             var baseC = c + new Vector2(0, r * 0.4f);
-            var dome = new List<Vector2>(Painter.EllipsePoints(baseC, r * 0.95f, r * 0.72f, 0, Mathf.PI, 22));
+            var dome = domeBuf;
+            Painter.EllipsePoints(dome, baseC, r * 0.95f, r * 0.72f, 0, Mathf.PI, 22);
             p.Polygon(dome, col, baseC + new Vector2(0, r * 0.3f));
             // Ridge stripe and a soft highlight.
             p.RoundedRect(new Rect(c.x - r * 0.12f, baseC.y, r * 0.24f, r * 0.7f), r * 0.1f, Palette.Darken(col, 0.18f));
@@ -137,8 +150,10 @@ namespace PlayMates
             var f0 = c + new Vector2(0, br * 1.05f);
             var f1 = c + new Vector2(br * 0.25f, br * 1.38f);
             var f2 = c + new Vector2(br * 0.5f, br * 1.42f);
-            p.Polyline(new[] { f0, f1, f2 }, br * 0.12f + o, Ink);
-            p.Polyline(new[] { f0, f1, f2 }, br * 0.12f, Palette.Fuse);
+            var fuse = fuseBuf;
+            fuse[0] = f0; fuse[1] = f1; fuse[2] = f2;
+            p.Polyline(fuse, br * 0.12f + o, Ink);
+            p.Polyline(fuse, br * 0.12f, Palette.Fuse);
             // Body.
             p.OutlinedCircle(c, br, Palette.BombBody, o);
             p.Ellipse(c + new Vector2(-br * 0.35f, br * 0.38f), br * 0.26f, br * 0.18f, new Color(1, 1, 1, 0.35f));
@@ -146,7 +161,7 @@ namespace PlayMates
             // Cap.
             p.OutlinedRoundedRect(new Rect(c.x - br * 0.24f, c.y + br * 0.82f, br * 0.48f, br * 0.26f), br * 0.06f, Palette.Hex(0x5A5470), o * 0.8f);
             // Angry little eyes so the bomb reads as a "bad guy".
-            foreach (float sx in new[] { -1f, 1f })
+            foreach (float sx in Sides)
             {
                 var e = c + new Vector2(sx * br * 0.32f, -br * 0.05f);
                 p.Circle(e, br * 0.15f, White);
@@ -164,16 +179,12 @@ namespace PlayMates
         public static void Crown(Painter p, Vector2 baseCenter, float w, float o, Color? fill = null)
         {
             var b = baseCenter;
-            var pts = new[]
-            {
-                new Vector2(-0.5f, 0), new Vector2(-0.58f, 0.55f), new Vector2(-0.26f, 0.26f), new Vector2(0, 0.66f),
-                new Vector2(0.26f, 0.26f), new Vector2(0.58f, 0.55f), new Vector2(0.5f, 0),
-            };
-            var world = new List<Vector2>();
-            foreach (var q in pts) world.Add(b + q * w);
+            var world = crownBuf;
+            world.Clear();
+            foreach (var q in CrownShape) world.Add(b + q * w);
             if (o * Palette.LineScale > 0) p.Polyline(world, o * 2f, Ink, closed: true);
             p.Polygon(world, fill ?? Palette.Gold, b + new Vector2(0, w * 0.15f));
-            foreach (var tip in new[] { 1, 3, 5 }) p.OutlinedCircle(world[tip], w * 0.07f, Palette.Cream, o * 0.6f);
+            foreach (var tip in CrownTips) p.OutlinedCircle(world[tip], w * 0.07f, Palette.Cream, o * 0.6f);
         }
 
         /// <summary>A round player avatar: a blob in the player's colour with a face.</summary>
