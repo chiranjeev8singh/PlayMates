@@ -35,6 +35,31 @@ namespace PlayMates
         /// <summary>Set false (in BuildZone/OnStart) to skip the shared countdown.</summary>
         protected bool UseCountdown = true;
 
+        /// <summary>Each player's corner read-out. Games assign their headers here so the HUD kit
+        /// (progress track, leader crown) and the win moment can find them.</summary>
+        public ZoneHeader[] Huds { get; protected set; }
+        /// <summary>The score that wins outright ("First to 20"), or 0 when the clock decides.</summary>
+        public virtual int ScoreTarget => 0;
+        /// <summary>The scores the round finished with.</summary>
+        public int[] FinalScores { get; private set; }
+        /// <summary>The round ended because somebody reached <see cref="ScoreTarget"/> (not the clock).</summary>
+        public bool ReachedTarget
+        {
+            get
+            {
+                if (ScoreTarget <= 0 || FinalScores == null) return false;
+                foreach (int v in FinalScores) if (v >= ScoreTarget) return true;
+                return false;
+            }
+        }
+        /// <summary>A player's zone content rect (faces that player).</summary>
+        public RectTransform ZoneOf(int player) => Zones[player];
+        /// <summary>True while the pause sheet is open: input is ignored (time is frozen by timeScale).</summary>
+        public static bool Paused;
+
+        int leader = -1, leaderCandidate = -1;
+        float leaderSince;
+
         public void Init(int players)
         {
             PlayerCount = players;
@@ -51,6 +76,8 @@ namespace PlayMates
                 var inner = UI.Rect("Content", outer).Stretch();   // shaken on impacts
                 var bd = Backdrop.Create(inner, PlayerStyle.ZoneTop(player), PlayerStyle.ZoneBottom(player));
                 Backdrops[player] = bd;
+                var bubbleCol = Palette.Darken(PlayerStyle.Color(player), 0.035f);
+                UI.Shape(inner, (p, r) => GameIntro.PaintBubbles(p, r, bubbleCol), "Bubbles");   // faint, so the field isn't blank
                 Zones[player] = inner;
                 Flipped[player] = flipped;
             }
@@ -83,40 +110,88 @@ namespace PlayMates
         IEnumerator Countdown()
         {
             yield return new WaitForSeconds(0.35f);   // let the transition open first
-            var labels = new TextMeshProUGUI[PlayerCount];
-            for (int i = 0; i < PlayerCount; i++)
+            int n = PlayerCount;
+            var groups = new RectTransform[n];
+            var labels = new TextMeshProUGUI[n];
+            var ready = new TextMeshProUGUI[n];
+            var discs = new ShapeGraphic[n];
+            var scrims = new RoundedBox[n];
+            float beat = 0f;   // 0..1 through the current number, drives the draining ring
+            for (int i = 0; i < n; i++)
             {
-                labels[i] = UI.Text(Zones[i], "", Compact ? 150 : 190, Palette.Cream, TextLook.Outline, "Countdown");
-                labels[i].rectTransform.SetAsLastSibling();
+                // The board shows under a light scrim so players learn it; the scrim lifts at GO.
+                scrims[i] = UI.Box(Zones[i], Palette.A(Palette.Shade, 0.25f), 0, "CountScrim");
+                var g = UI.Rect("Countdown", Zones[i]);
+                g.anchorMin = g.anchorMax = new Vector2(0.5f, 0.5f);
+                float d = Compact ? 204 : 278;
+                g.sizeDelta = new Vector2(d, d);
+                groups[i] = g;
+                int pi = i;
+                discs[i] = UI.Shape(g, (p, r) =>
+                {
+                    float rad = r.width * 0.5f;
+                    p.Circle(r.center, rad, Palette.A(PlayerStyle.Tone(pi), 0.6f));
+                    // White ring that drains clockwise over each beat.
+                    float left = 1f - beat;
+                    if (left > 0.01f)
+                    {
+                        float a0 = Mathf.PI / 2f, a1 = a0 - Mathf.PI * 2f * left;
+                        var pts = Painter.EllipsePoints(r.center, rad - 10f, rad - 10f, a1, a0, 48);
+                        p.Polyline(pts, 11f, Palette.A(Palette.Cream, 0.9f));
+                    }
+                }, "Disc");
+                labels[i] = UI.Text(g, "", Compact ? 134 : 180, Palette.Cream, TextLook.Outline, "Number");
+                ready[i] = UI.Text(g, "GET READY!", Compact ? 24 : 30, Palette.A(Palette.Cream, 0.8f), TextLook.Outline, "Ready");
+                var rr = ready[i].rectTransform;
+                rr.anchorMin = rr.anchorMax = new Vector2(0.5f, 0f);
+                rr.sizeDelta = new Vector2(400, 50);
+                rr.anchoredPosition = new Vector2(0, -34);
+                g.SetAsLastSibling();
             }
             string[] steps = { "3", "2", "1", "GO!" };
             for (int s = 0; s < steps.Length; s++)
             {
                 bool go = s == steps.Length - 1;
                 Sfx.Play(go ? Sfx.Id.Go : Sfx.Id.Beep, 1f, 1f, 0f);
-                if (go) Haptics.Play(Haptics.Kind.Medium);
-                for (int i = 0; i < PlayerCount; i++)
+                Haptics.Play(go ? Haptics.Kind.Heavy : Haptics.Kind.Light);
+                for (int i = 0; i < n; i++)
                 {
                     labels[i].text = steps[s];
                     labels[i].color = go ? Palette.Gold : Palette.Cream;
                     labels[i].alpha = 1;
                     labels[i].rectTransform.localScale = Vector3.one * 0.2f;
                     labels[i].rectTransform.localEulerAngles = new Vector3(0, 0, go ? -8 : 0);
+                    ready[i].gameObject.SetActive(s == 0);
                 }
-                if (go) BeginPlay();
-                float dur = go ? 0.7f : 0.62f;
+                if (go)
+                {
+                    BeginPlay();
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (Fx.Layer != null) Fx.Layer.Burst(groups[i].position, 8, new[] { Palette.Cream }, UIParticles.Kind.Star, 520, 22, 0.45f, 0, UpOf(i));
+                        discs[i].gameObject.SetActive(false);
+                    }
+                }
+                float dur = go ? 0.6f : 0.62f;
                 yield return Ease.Tween(dur, k =>
                 {
-                    for (int i = 0; i < PlayerCount; i++)
+                    beat = k;
+                    for (int i = 0; i < n; i++)
                     {
                         if (labels[i] == null) continue;
                         float pop = Ease.OutBack(Mathf.Clamp01(k * dur / 0.32f));
-                        labels[i].rectTransform.localScale = Vector3.one * Mathf.LerpUnclamped(0.2f, 1f, pop) * (1 + 0.1f * k);
-                        labels[i].alpha = k < 0.7f ? 1 : 1 - (k - 0.7f) / 0.3f;
+                        labels[i].rectTransform.localScale = Vector3.one * Mathf.LerpUnclamped(0.2f, go ? 1.15f : 1f, pop);
+                        if (go) labels[i].alpha = k < 0.58f ? 1 : 1 - (k - 0.58f) / 0.42f;
+                        if (discs[i] != null && !go) discs[i].Redraw();
+                        if (go && scrims[i] != null) scrims[i].color = Palette.A(Palette.Shade, 0.25f * (1 - Mathf.Clamp01(k * 2.5f)));
                     }
                 }, Ease.Linear, unscaled: false);
             }
-            foreach (var l in labels) if (l != null) Destroy(l.gameObject);
+            for (int i = 0; i < n; i++)
+            {
+                if (groups[i] != null) Destroy(groups[i].gameObject);
+                if (scrims[i] != null) Destroy(scrims[i].gameObject);
+            }
         }
 
         void BeginPlay()
@@ -134,12 +209,14 @@ namespace PlayMates
             {
                 var c = z.Find("Countdown");
                 if (c != null) Destroy(c.gameObject);
+                var sc = z.Find("CountScrim");
+                if (sc != null) Destroy(sc.gameObject);
             }
             BeginPlay();
         }
 
         /// <summary>True when each zone is small (3–4 players), so games can scale things down.</summary>
-        protected bool Compact => PlayerCount >= 3;
+        public bool Compact => PlayerCount >= 3;
 
         // --- Input -----------------------------------------------------------------
 
@@ -156,7 +233,7 @@ namespace PlayMates
         /// <summary>Send a screen-space press to whichever zone contains it. Public for tests.</summary>
         public void Route(Vector2 screenPos)
         {
-            if (Done || Zones == null || !Begun) return;
+            if (Done || Zones == null || !Begun || Paused) return;
             for (int i = 0; i < Zones.Length; i++)
                 if (Contains(Zones[i], screenPos))
                 {
@@ -174,13 +251,23 @@ namespace PlayMates
             // Desktop / Editor: treat a mouse click as a touch when there is no touchscreen.
             if (Touchscreen.current == null && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
                 Route(Mouse.current.position.ReadValue());
-            if (!Done && Begun) Tick(Time.deltaTime);
+            if (!Done && Begun && !Paused) Tick(Time.deltaTime);
+            if (!Done && Begun) RefreshHud(HudScores);
         }
+
+        /// <summary>The live scores the HUD kit reads each frame (progress track, leader crown).</summary>
+        protected virtual int[] HudScores => null;
+        /// <summary>Games with their own leader marker (Tap Race's crowns) turn the HUD crown off.</summary>
+        protected bool HudCrown = true;
+        /// <summary>Games played in rounds (Reaction) show round pips instead of the progress track.</summary>
+        protected bool HudPips;
 
         protected void Finish(int[] scores)
         {
             if (Done) return;
             Done = true;
+            FinalScores = (int[])scores.Clone();
+            RefreshHud(scores);
             Finished?.Invoke(scores);
         }
 
@@ -198,6 +285,35 @@ namespace PlayMates
 
         protected void Shake(int player, float amount = 16f) => Shaker.Shake(Zones[player], amount);
 
+        /// <summary>
+        /// Updates the shared HUD kit from the scores: each player's progress track (towards
+        /// <see cref="ScoreTarget"/>, or towards the leader's score when the clock decides), the
+        /// match-point glow at 80% of the target, and the leader's crown. The crown only moves once a
+        /// new lead has held for a second, so it never flickers between close players.
+        /// </summary>
+        protected void RefreshHud(int[] scores)
+        {
+            if (Huds == null || scores == null) return;
+            int best = int.MinValue, bestAt = -1, ties = 0;
+            for (int i = 0; i < scores.Length; i++)
+            {
+                if (scores[i] > best) { best = scores[i]; bestAt = i; ties = 1; }
+                else if (scores[i] == best) ties++;
+            }
+            int now = PlayerCount > 1 && ties == 1 && best > 0 ? bestAt : -1;
+            if (now != leaderCandidate) { leaderCandidate = now; leaderSince = Time.time; }
+            if (leaderCandidate != leader && (Time.time - leaderSince >= 1f || Done)) leader = leaderCandidate;
+
+            for (int i = 0; i < Huds.Length && i < scores.Length; i++)
+            {
+                var h = Huds[i];
+                if (h == null) continue;
+                float progress = ScoreTarget > 0 ? (float)scores[i] / ScoreTarget : best > 0 ? (float)scores[i] / best : 0f;
+                if (!HudPips) h.SetProgress(Mathf.Clamp01(progress), ScoreTarget > 0 && scores[i] >= ScoreTarget * 0.8f);
+                h.SetLeader(HudCrown && i == leader);
+            }
+        }
+
         // --- Override these --------------------------------------------------------
 
         protected abstract void BuildZone(int player, RectTransform zone);
@@ -211,21 +327,27 @@ namespace PlayMates
 
     /// <summary>
     /// A quiet corner read-out along the player's own edge: the score in a darker-tone pill at the
-    /// bottom-left, the time left in a smaller one at the bottom-right. No faces, names or bars, so
-    /// the colour field does the talking. Scores pop (and flash white or dark) when they change.
+    /// bottom-left, the time left in a smaller pill at the bottom-right, and between them a thin
+    /// progress track (how close you are to winning). The leader's pill wears a small gold crown,
+    /// and a gold pip pulses on match point. Scores pop (and flash white or dark) when they change.
     /// </summary>
     public class ZoneHeader
     {
         public readonly RectTransform Root;
         readonly TextMeshProUGUI score, timer;
         readonly ChunkyBox timerPill, scorePill;
+        readonly HudTrack track;
+        readonly RectTransform crown;
         int lastScore = int.MinValue;
+        bool isLeader;
         readonly Color col, pill, ink;
 
         /// <summary>Space the corner read-out takes at the bottom of a zone.</summary>
-        public static float Height(bool compact) => compact ? 74 : 92;
+        public static float Height(bool compact) => compact ? 78 : 96;
 
-        public ZoneHeader(RectTransform zone, int player, bool compact, bool showTimer = true, float unused = 0)
+        /// <param name="hasTarget">The game is won by reaching a score, so the clock is only a backstop:
+        /// its pill is smaller and shows a clock glyph.</param>
+        public ZoneHeader(RectTransform zone, int player, bool compact, bool showTimer = true, float unused = 0, bool hasTarget = false)
         {
             col = PlayerStyle.Color(player);
             pill = PlayerStyle.Tone(player, 0.1f);
@@ -235,25 +357,57 @@ namespace PlayMates
             Root.anchorMin = Vector2.zero;
             Root.anchorMax = new Vector2(1, 0);
             Root.pivot = new Vector2(0.5f, 0);
-            Root.offsetMin = new Vector2(14, 12);
-            Root.offsetMax = new Vector2(-14, 12 + h);
+            Root.offsetMin = new Vector2(14, 16);
+            Root.offsetMax = new Vector2(-14, 16 + h);
 
+            float scoreW = compact ? 116 : 150;
             var sRT = UI.Rect("ScorePill", Root);
             sRT.anchorMin = sRT.anchorMax = new Vector2(0, 0.5f);
             sRT.pivot = new Vector2(0, 0.5f);
-            sRT.sizeDelta = new Vector2(compact ? 116 : 150, h);
+            sRT.sizeDelta = new Vector2(scoreW, h);
             scorePill = UI.Chunky(sRT, pill, 40, 0, "Pill");
             score = UI.Text(sRT, "0", compact ? 50 : 64, ink, TextLook.Plain, "Score");
 
+            // Leader crown, sitting on the pill's top edge.
+            crown = UI.Rect("Crown", sRT);
+            crown.anchorMin = crown.anchorMax = new Vector2(0.5f, 1f);
+            crown.sizeDelta = compact ? new Vector2(40, 30) : new Vector2(50, 38);
+            crown.anchoredPosition = new Vector2(0, compact ? 8 : 10);
+            UI.Shape(crown, (p, r) => Icons.Crown(p, new Vector2(r.center.x, r.yMin + 2), r.width * 0.9f, 0), "Icon");
+            crown.localScale = Vector3.zero;
+
+            float timerW = 0;
             if (showTimer)
             {
+                timerW = hasTarget ? (compact ? 76 : 96) : (compact ? 84 : 104);
                 var tRT = UI.Rect("TimerPill", Root);
                 tRT.anchorMin = tRT.anchorMax = new Vector2(1, 0.5f);
                 tRT.pivot = new Vector2(1, 0.5f);
-                tRT.sizeDelta = new Vector2(compact ? 84 : 104, h * 0.78f);
+                tRT.sizeDelta = new Vector2(timerW, h * (hasTarget ? 0.66f : 0.78f));
                 timerPill = UI.Chunky(tRT, pill, 40, 0, "Pill");
-                timer = UI.Text(tRT, "", compact ? 32 : 40, ink, TextLook.Plain, "Timer");
+                timer = UI.Text(tRT, "", hasTarget ? (compact ? 26 : 32) : (compact ? 32 : 40), ink, TextLook.Plain, "Timer");
+                if (hasTarget)
+                {
+                    // Clock glyph before the digits: the score is the goal, the clock is the backstop.
+                    timer.rectTransform.offsetMin = new Vector2(compact ? 22 : 28, 0);
+                    var clk = UI.Rect("Clock", tRT);
+                    clk.anchorMin = clk.anchorMax = new Vector2(0, 0.5f);
+                    clk.sizeDelta = compact ? new Vector2(26, 26) : new Vector2(32, 32);
+                    clk.anchoredPosition = new Vector2(compact ? 20 : 25, 0);
+                    var inkCol = ink;
+                    UI.Shape(clk, (p, r) => Glyphs.Clock(p, r, inkCol), "Icon");
+                }
             }
+
+            // Progress track between the pills.
+            var trRT = UI.Rect("Track", Root);
+            trRT.anchorMin = new Vector2(0, 0.5f);
+            trRT.anchorMax = new Vector2(1, 0.5f);
+            trRT.offsetMin = new Vector2(scoreW + 14, compact ? -5 : -6);
+            trRT.offsetMax = new Vector2(-(timerW + 14), compact ? 5 : 6);
+            track = trRT.gameObject.AddComponent<HudTrack>();
+            track.raycastTarget = false;
+            track.Back = Palette.A(PlayerStyle.Tone(player), 0.5f);
         }
 
         public RectTransform ScoreRect => (RectTransform)score.transform.parent;
@@ -287,8 +441,89 @@ namespace PlayMates
             timerPill.SetFill(hurry ? Palette.Cream : pill);
         }
 
+        /// <summary>How far along the track (0..1); <paramref name="matchPoint"/> makes it pulse gold-tipped.</summary>
+        public void SetProgress(float value, bool matchPoint) => track.Set(value, matchPoint);
+
+        /// <summary>The winner's pill: white face, seat-colour digits, so it pops at the win moment.</summary>
+        public void Highlight()
+        {
+            scorePill.SetFill(Palette.Cream);
+            score.color = col;
+            lastScore = int.MaxValue;   // no later flash resets it
+        }
+
+        /// <summary>Round pips ("●●○") in place of the progress track.</summary>
+        public void SetPips(int done, int total) => track.SetPips(done, total);
+
+        /// <summary>Show or hide the leader's crown.</summary>
+        public void SetLeader(bool on)
+        {
+            if (on == isLeader) return;
+            isLeader = on;
+            Spring.On(crown).SetRest(on ? Vector3.one : Vector3.zero);
+            if (on) Spring.Pop(crown, 6f);
+            else crown.localScale = Vector3.zero;
+        }
+
         /// <summary>Kept for the games that call it; the corner read-out has no face to change.</summary>
         public void SetMood(Icons.Mood m, float seconds = 0) { }
+    }
+
+    /// <summary>The thin progress-to-win track: tone background, white fill that eases to the value,
+    /// and on match point a gently pulsing fill with a gold pip at its tip.</summary>
+    public class HudTrack : ShapeGraphic
+    {
+        public Color Back;
+        float target, shown;
+        bool matchPoint;
+        int pips, pipsDone;
+
+        public void SetPips(int done, int total)
+        {
+            if (done == pipsDone && total == pips) return;
+            pipsDone = done;
+            pips = total;
+            Redraw();
+        }
+
+        public void Set(float value, bool match)
+        {
+            if (Mathf.Approximately(value, target) && match == matchPoint) return;
+            target = value;
+            matchPoint = match;
+            Redraw();
+        }
+
+        protected override void Awake() { base.Awake(); Paint = Draw; }
+
+        void Update()
+        {
+            if (Mathf.Abs(shown - target) > 0.002f)
+            {
+                shown = Mathf.MoveTowards(shown, target, Time.unscaledDeltaTime * 2.5f);
+                Redraw();
+            }
+            else if (matchPoint) Redraw();   // pulse
+        }
+
+        void Draw(Painter p, Rect r)
+        {
+            float h = r.height;
+            if (pips > 0)
+            {
+                float d = h * 2.4f, gap = h * 1.4f;
+                float x0 = r.center.x - (pips - 1) * (d + gap) / 2f;
+                for (int k = 0; k < pips; k++)
+                    p.Circle(new Vector2(x0 + k * (d + gap), r.center.y), d / 2, k < pipsDone ? Palette.A(Palette.Cream, 0.9f) : Back);
+                return;
+            }
+            p.RoundedRect(r, h / 2, Back);
+            if (shown <= 0.001f) return;
+            float w = Mathf.Max(h, r.width * shown);
+            float a = matchPoint ? 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / 1.2f) : 0.85f;
+            p.RoundedRect(new Rect(r.x, r.y, w, h), h / 2, Palette.A(Palette.Cream, a));
+            if (matchPoint) p.Circle(new Vector2(r.x + w - h / 2, r.center.y), h * 0.95f, Palette.Gold);
+        }
     }
 
     static class CoroutineExt

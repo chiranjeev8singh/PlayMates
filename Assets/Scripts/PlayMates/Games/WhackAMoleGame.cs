@@ -18,6 +18,8 @@ namespace PlayMates
         public const int Target = 20;
 
         public int[] Scores { get; private set; }
+        protected override int[] HudScores => Scores;
+        public override int ScoreTarget => Target;
         public HoleView[][] Boards { get; private set; }   // [player][hole]
         public int TicksLeft = PlayTicks;
 
@@ -58,13 +60,13 @@ namespace PlayMates
             {
                 Scores = new int[PlayerCount];
                 Boards = new HoleView[PlayerCount][];
-                headers = new ZoneHeader[PlayerCount];
+                Huds = headers = new ZoneHeader[PlayerCount];
                 missCols = new Color[PlayerCount][];
                 wrongCols = new Color[PlayerCount][];
             }
 
             // Single player: the header shares the top-left corner with the close button.
-            headers[i] = new ZoneHeader(zone, i, Compact, true, 0);
+            headers[i] = new ZoneHeader(zone, i, Compact, true, 0, hasTarget: true);
             float headerH = ZoneHeader.Height(Compact);
 
             // Holes dug straight into the player's colour, in a loose staggered pattern.
@@ -246,18 +248,18 @@ namespace PlayMates
             {
                 case Icons.Critter.Bomb:
                     Sfx.Play(Sfx.Id.Boom);
-                    Haptics.Play(Haptics.Kind.Error);
+                    Haptics.Play(Haptics.Kind.Medium);
                     Burst(player, hv.Rect, 24, Fx.Fire, UIParticles.Kind.Circle, 700, 26, 0.55f, 300);
                     Burst(player, hv.Rect, 10, Fx.SmokeCols, UIParticles.Kind.Smoke, 220, 30, 0.9f, -200);
                     Fx.Layer?.Ring(hv.Rect.position, Palette.Bad, hv.Rect.rect.width * 0.9f, 0.4f);
                     Fx.Flash(this, zone, Palette.A(Palette.Bad, 0.55f), 0.35f);
                     Shake(player, 26f);
-                    Fx.FloatText(this, zone, local, "-2", Palette.Ink, Compact ? 50 : 64, 55f);
+                    Fx.FloatText(this, zone, local, "-2", Palette.Bad, Compact ? 50 : 64, 55f);
                     break;
                 case Icons.Critter.Golden:
                     Sfx.Play(Sfx.Id.Golden);
                     Sfx.Play(Sfx.Id.Whack, 0.6f);
-                    Haptics.Play(Haptics.Kind.Heavy);
+                    Haptics.Double(this, Haptics.Kind.Light);
                     Burst(player, at, 20, Fx.GoldSparks, UIParticles.Kind.Star, 750, 26, 0.7f);
                     Fx.Layer?.Ring(hv.Rect.position, Palette.Gold, hv.Rect.rect.width * 0.8f);
                     Shake(player, 8f);
@@ -266,14 +268,14 @@ namespace PlayMates
                 case Icons.Critter.Mole when pts < 0:
                     // Somebody else's mole.
                     Sfx.Play(Sfx.Id.Wrong, 0.8f);
-                    Haptics.Play(Haptics.Kind.Error);
+                    Haptics.Play(Haptics.Kind.Light);
                     Burst(player, at, 8, wrongCols[player], UIParticles.Kind.Circle, 380, 16, 0.4f);
                     Shake(player, 10f);
-                    Fx.FloatText(this, zone, local, "-1", Palette.Ink, Compact ? 50 : 62, 55f);
+                    Fx.FloatText(this, zone, local, "-1", Palette.Bad, Compact ? 50 : 62, 55f);
                     break;
                 default:
                     Sfx.Play(Sfx.Id.Whack, 1f, 1f + 0.04f * Mathf.Min(Scores[player], 10));
-                    Haptics.Play(Haptics.Kind.Medium);
+                    Haptics.Play(Haptics.Kind.Light);
                     Burst(player, at, 10, Fx.HitStars, UIParticles.Kind.Star, 560, 22, 0.5f);
                     Fx.Layer?.Ring(hv.Rect.position, Palette.Cream, hv.Rect.rect.width * 0.65f, 0.3f);
                     Shake(player, 5f);

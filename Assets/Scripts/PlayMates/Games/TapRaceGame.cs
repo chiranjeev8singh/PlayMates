@@ -8,6 +8,7 @@ namespace PlayMates
     public class TapRaceGame : MiniGame
     {
         public int[] Taps { get; private set; }
+        protected override int[] HudScores => Taps;
         public int TimeLeft = 10;
         public bool Started => Begun;
 
@@ -22,7 +23,8 @@ namespace PlayMates
             if (Taps == null)
             {
                 Taps = new int[PlayerCount];
-                headers = new ZoneHeader[PlayerCount];
+                Huds = headers = new ZoneHeader[PlayerCount];
+                HudCrown = false;   // Tap Race shows its own crown over the big count
                 buttons = new ArcadeButton[PlayerCount];
                 counts = new TextMeshProUGUI[PlayerCount];
                 crowns = new RectTransform[PlayerCount];

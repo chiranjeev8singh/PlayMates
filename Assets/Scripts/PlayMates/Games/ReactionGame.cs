@@ -13,6 +13,7 @@ namespace PlayMates
         public Phase State { get; private set; }
         public int Round { get; private set; } = 1;
         public int[] Scores { get; private set; }
+        protected override int[] HudScores => Scores;
         int winner = -1;
         float timer;       // counts down to Go (Waiting) or to the next round (RoundOver)
         float goTime;      // Time.time when the light turned green
@@ -27,7 +28,8 @@ namespace PlayMates
             if (Scores == null)
             {
                 Scores = new int[PlayerCount];
-                headers = new ZoneHeader[PlayerCount];
+                Huds = headers = new ZoneHeader[PlayerCount];
+                HudPips = true;
                 lights = new ShapeGraphic[PlayerCount];
                 mainLabels = new TextMeshProUGUI[PlayerCount];
             }
@@ -166,6 +168,7 @@ namespace PlayMates
             {
                 lights[i].Redraw();
                 headers[i].SetTimer($"{Round}/{Rounds}", false);
+                headers[i].SetPips(Mathf.Min(Round, Rounds), Rounds);
                 headers[i].SetScore(Scores[i]);
                 var l = mainLabels[i];
                 l.alpha = 1;

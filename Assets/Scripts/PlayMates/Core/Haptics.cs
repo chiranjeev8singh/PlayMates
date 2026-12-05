@@ -13,8 +13,24 @@ namespace PlayMates
         [DllImport("__Internal")] static extern void PMHaptic(int style);
 #endif
 
+        static bool? on;
+        /// <summary>The player's haptics switch (Home header), saved between launches.</summary>
+        public static bool On
+        {
+            get => on ??= PlayerPrefs.GetInt("pm.haptics", 1) == 1;
+            set { on = value; PlayerPrefs.SetInt("pm.haptics", value ? 1 : 0); }
+        }
+
+        /// <summary>Two quick taps (a golden mole).</summary>
+        public static void Double(MonoBehaviour host, Kind kind)
+        {
+            Play(kind);
+            if (host != null && host.isActiveAndEnabled) host.StartCoroutine(Ease.Delay(0.09f, () => Play(kind)));
+        }
+
         public static void Play(Kind kind)
         {
+            if (!On) return;
 #if UNITY_IOS && !UNITY_EDITOR
             PMHaptic((int)kind);
 #elif UNITY_ANDROID && !UNITY_EDITOR

@@ -23,6 +23,20 @@ namespace PlayMates
         public int[] SessionWins { get; private set; } = new int[4];
         int winsForCount = -1;
 
+        /// <summary>Series length chosen on the intro screen: best of 1, 3 or 5 rounds.</summary>
+        public int BestOf
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetInt("pm.bestof", 1), 1, 5);
+            set => PlayerPrefs.SetInt("pm.bestof", value);
+        }
+        /// <summary>Rounds won in the current series, per player. Reset when PLAY starts a new series.</summary>
+        public int[] SeriesWins { get; private set; } = new int[4];
+        public void ResetSeries() => SeriesWins = new int[4];
+        /// <summary>Rounds a player needs to take the series.</summary>
+        public int WinsNeeded => BestOf / 2 + 1;
+        /// <summary>The id of the game played last (for the "LAST PLAYED" tag on Home).</summary>
+        public static string LastPlayed => PlayerPrefs.GetString("pm.last", "");
+
         RectTransform screens;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -99,7 +113,7 @@ namespace PlayMates
         {
             var intro = GameIntro.Create(screens, game, PlayerCount);
             intro.Back += () => Go(ShowHome);
-            intro.Play += difficulty => Go(() => ShowGame(game, difficulty));
+            intro.Play += difficulty => { ResetSeries(); Go(() => ShowGame(game, difficulty)); };
             Swap(intro);
         }
 
@@ -107,9 +121,11 @@ namespace PlayMates
 
         public void ShowGame(GameInfo game, int difficulty)
         {
-            if (winsForCount != PlayerCount) { SessionWins = new int[4]; winsForCount = PlayerCount; }
+            if (winsForCount != PlayerCount) { SessionWins = new int[4]; ResetSeries(); winsForCount = PlayerCount; }
+            PlayerPrefs.SetString("pm.last", game.Id);
             var host = GameHost.Create(screens, game, PlayerCount, difficulty);
             host.Closed += () => Go(ShowHome);
+            host.ChangeSetup += () => Go(() => ShowIntro(game));
             Swap(host);
         }
     }

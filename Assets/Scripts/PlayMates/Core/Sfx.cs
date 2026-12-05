@@ -37,7 +37,8 @@ namespace PlayMates
 
         public static void Init(GameObject host)
         {
-            if (pool != null) return;
+            // In the Editor, statics outlive a Play-mode restart while the sources are destroyed: rebuild then.
+            if (pool != null && pool[0] != null) return;
             pool = new AudioSource[10];
             for (int i = 0; i < pool.Length; i++)
             {

@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Linq;
 using TMPro;
 using UnityEngine;
 
@@ -10,14 +9,18 @@ namespace PlayMates
     public class GameHost : MonoBehaviour
     {
         public event Action Closed;
+        /// <summary>Back to this game's intro to change the level or series length.</summary>
+        public event Action ChangeSetup;
         public MiniGame Game { get; private set; }
         public GameInfo Info { get; private set; }
         public int PlayerCount { get; private set; }
         /// <summary>The results overlay, while it is showing.</summary>
         public RectTransform Results => results;
 
-        RectTransform area, results;
+        RectTransform area, results, pauseSheet;
         Pressable close;
+        /// <summary>The pause sheet, while it is open.</summary>
+        public RectTransform PauseSheet => pauseSheet;
         UIParticles fx;
 
         public int Difficulty { get; private set; } = 1;
@@ -62,18 +65,88 @@ namespace PlayMates
             }
             crt.sizeDelta = new Vector2(70, 72);
             close = UI.Button(crt, "", Palette.Cream, 14, 35, 4, "Button");
-            UI.Shape(close.Content, Icons.Cross, "X");
-            close.Clicked += () => Closed?.Invoke();
+            UI.Shape(close.Content, (p, r) => Glyphs.Pause(p, r, Palette.Ink), "II");
+            close.Clicked += Pause;   // a sheet, so a stray elbow can't end the game
 
             NewRound();
         }
 
         void OnEnable() { if (fx != null) Fx.Layer = fx; }
 
+        void OnDestroy() => SetPaused(false);
+
+        static void SetPaused(bool on)
+        {
+            MiniGame.Paused = on;
+            Time.timeScale = on ? 0f : 1f;
+        }
+
+        /// <summary>Freeze the round and show Resume / Restart / Home. Public for tests.</summary>
+        public void Pause()
+        {
+            if (pauseSheet != null || Game == null || Game.Done) return;
+            SetPaused(true);
+            Haptics.Play(Haptics.Kind.Light);
+            var over = UI.Rect("Pause", transform).Stretch();
+            pauseSheet = over;
+            var dim = UI.Box(over, Palette.A(Palette.Shade, 0.75f), 0, "Dim");
+            dim.raycastTarget = true;
+            var card = UI.Rect("Card", over);
+            card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f);
+            card.sizeDelta = new Vector2(500, 540);
+            UI.Chunky(card, Palette.Cream, 48, 0, "Box");
+            var title = UI.Text(card, "PAUSED", 64, Palette.Ink, TextLook.Plain, "Title");
+            title.rectTransform.TopStrip(100);
+            title.rectTransform.anchoredPosition = new Vector2(0, -26);
+
+            Pressable Row(string label, Color fill, Color text, float y, Action act, Action<Painter, Rect> glyph)
+            {
+                var rt = UI.Rect(label, card);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1);
+                rt.pivot = new Vector2(0.5f, 1);
+                rt.sizeDelta = new Vector2(400, 108);
+                rt.anchoredPosition = new Vector2(0, y);
+                var b = UI.Button(rt, label, fill, 46, 54, 8, "Button", text);
+                b.Content.Find("Label").GetComponent<TextMeshProUGUI>().rectTransform.offsetMin = new Vector2(50, 0);
+                var g = UI.Rect("Glyph", b.Content);
+                g.anchorMin = g.anchorMax = new Vector2(0, 0.5f);
+                g.sizeDelta = new Vector2(76, 76);
+                g.anchoredPosition = new Vector2(62, 0);
+                UI.Shape(g, glyph, "Icon");
+                b.Clicked += act;
+                return b;
+            }
+            Row("RESUME", Palette.Hex(0x3DBE7A), Palette.Cream, -140, Resume, (p, r) => PlayGlyph(p, r, Palette.Cream));
+            var restart = Row("RESTART", Palette.Paper, Palette.Ink, -264, () => { SetPaused(false); AppRoot.Instance.Go(NewRound); }, (p, r) => Glyphs.Replay(p, r, Palette.Ink));
+            var home = Row("HOME", Palette.Paper, Palette.Ink, -388, () => { SetPaused(false); Closed?.Invoke(); }, (p, r) => Glyphs.House(p, r, Palette.Ink));
+            foreach (var b in new[] { restart, home })
+                b.Content.Find("Label").GetComponent<TextMeshProUGUI>().fontSharedMaterial = Fonts.Get(TextLook.Plain);
+            card.localScale = Vector3.one * 0.7f;
+            StartCoroutine(Ease.Tween(0.28f, k => { if (card) card.localScale = Vector3.one * Mathf.LerpUnclamped(0.7f, 1f, k); }, Ease.OutBack));
+        }
+
+        /// <summary>Close the pause sheet and carry on. Public for tests.</summary>
+        public void Resume()
+        {
+            if (pauseSheet != null) Destroy(pauseSheet.gameObject);
+            pauseSheet = null;
+            SetPaused(false);
+        }
+
+        static void PlayGlyph(Painter p, Rect r, Color col)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            p.Polygon(new[] { c + new Vector2(-s * 0.16f, s * 0.24f), c + new Vector2(s * 0.24f, 0), c + new Vector2(-s * 0.16f, -s * 0.24f) }, col);
+        }
+
         /// <summary>Start a fresh round of the same game. Public for tests.</summary>
         public void NewRound()
         {
             if (results != null) { Destroy(results.gameObject); results = null; }
+            if (pauseSheet != null) { Destroy(pauseSheet.gameObject); pauseSheet = null; }
+            SetPaused(false);
+            if (Game != null) { Destroy(Game.gameObject); Game = null; }
             fx.Clear();
             var rt = UI.Rect(Info.Id, area).Stretch();
             Game = (MiniGame)rt.gameObject.AddComponent(Info.GameType);
@@ -85,32 +158,145 @@ namespace PlayMates
 
         void OnFinished(int[] scores) => StartCoroutine(EndRound(scores));
 
-        IEnumerator EndRound(int[] scores)
+        /// <summary>Who won the round: a player index, or -1 for a tie (or a solo round that ran out of time).</summary>
+        int WinnerOf(int[] scores)
         {
-            // "TIME'S UP!" across every zone, then the results.
-            Sfx.Play(Sfx.Id.Beep, 1f, 0.8f, 0);
-            Haptics.Play(Haptics.Kind.Heavy);
-            var stamp = UI.Text(area, Info.Id == "reaction" ? "FINISH!" : "TIME'S UP!", 120, Palette.Gold, TextLook.Outline, "TimesUp");
-            stamp.rectTransform.localEulerAngles = new Vector3(0, 0, -6);
-            stamp.rectTransform.localScale = Vector3.zero;
-            yield return Ease.Tween(0.35f, k => stamp.rectTransform.localScale = Vector3.one * k, Ease.OutBack);
-            yield return new WaitForSecondsRealtime(0.75f);
-
-            Destroy(Game.gameObject);
-            Game = null;
-            Destroy(stamp.gameObject);
-            close.transform.parent.gameObject.SetActive(false);
-            results = BuildResults(scores);
+            int n = scores.Length, best = int.MinValue, at = -1, ties = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (scores[i] > best) { best = scores[i]; at = i; ties = 1; }
+                else if (scores[i] == best) ties++;
+            }
+            if (n == 1) return Game != null && Game.ReachedTarget ? 0 : -1;
+            return ties == 1 ? at : -1;
         }
 
-        RectTransform BuildResults(int[] scores)
+        IEnumerator EndRound(int[] scores)
+        {
+            // The win moment (about 1.6 s): play freezes, the winner's score pill grows in their own zone
+            // with a crown and a star burst, the others dim, and a wipe in the winner's colour leads
+            // into the results. A round the clock ended says "TIME'S UP!" first.
+            close.transform.parent.gameObject.SetActive(false);
+            Haptics.Play(Haptics.Kind.Heavy);
+            int winner = WinnerOf(scores);
+            bool timedOut = !Game.ReachedTarget;
+            if (timedOut)
+            {
+                Sfx.Play(Sfx.Id.Beep, 1f, 0.8f, 0);
+                var stamp = UI.Text(area, Info.Id == "reaction" ? "FINISH!" : "TIME'S UP!", 120, Palette.Gold, TextLook.Outline, "TimesUp");
+                stamp.rectTransform.localEulerAngles = new Vector3(0, 0, -6);
+                stamp.rectTransform.localScale = Vector3.zero;
+                yield return Ease.Tween(0.3f, k => stamp.rectTransform.localScale = Vector3.one * k, Ease.OutBack);
+                yield return new WaitForSecondsRealtime(0.45f);
+                yield return Ease.Tween(0.15f, k => stamp.rectTransform.localScale = Vector3.one * (1 - k), Ease.InCubic);
+                Destroy(stamp.gameObject);
+            }
+
+            Vector3 wipeFrom = area.position;
+            if (winner >= 0 && Game.Huds != null && Game.Huds[winner] != null)
+            {
+                var zone = Game.ZoneOf(winner);
+                for (int i = 0; i < scores.Length && i < Game.Huds.Length; i++) Game.Huds[i]?.SetScore(scores[i]);
+                Game.Huds[winner].Highlight();
+                var pill = Game.Huds[winner].ScoreRect;
+                Sfx.Play(Sfx.Id.Golden);
+                // Everyone else: a scrim and a kind word, facing them.
+                int runnerUp = -1;
+                for (int i = 0; i < scores.Length; i++)
+                    if (i != winner && (runnerUp < 0 || scores[i] > scores[runnerUp])) runnerUp = i;
+                for (int i = 0; i < scores.Length; i++)
+                {
+                    if (i == winner) continue;
+                    var z = Game.ZoneOf(i);
+                    var scrim = UI.Box(z, Palette.A(Palette.Shade, 0.45f), 0, "LoseScrim");
+                    scrim.color = new Color(1, 1, 1, 0);   // a tint over the fill: fades the scrim in
+                    var word = UI.Text(z, i == runnerUp ? "SO CLOSE!" : "NICE TRY!", Game.Compact ? 48 : 60, Palette.A(Palette.Cream, 0.85f), TextLook.Outline, "LoseWord");
+                    word.rectTransform.localScale = Vector3.zero;
+                    StartCoroutine(Ease.Tween(0.3f, k =>
+                    {
+                        if (scrim) scrim.color = new Color(1, 1, 1, Mathf.Clamp01(k));
+                        if (word) word.rectTransform.localScale = Vector3.one * k;
+                    }, Ease.OutBack));
+                }
+
+                // The winner's pill slides to the middle of their zone and grows.
+                pill.SetParent(zone, true);
+                pill.SetAsLastSibling();
+                Vector3 start = pill.localPosition;
+                Vector3 end = (Vector3)zone.rect.center + new Vector3(0, Game.Compact ? 20 : 40, 0);
+                var spring = Spring.On(pill);
+                var youWin = UI.Text(zone, "YOU WIN!", Game.Compact ? 52 : 68, Palette.Cream, TextLook.Outline, "YouWin");
+                var yrt = youWin.rectTransform;
+                yrt.anchorMin = yrt.anchorMax = new Vector2(0.5f, 0.5f);
+                yrt.sizeDelta = new Vector2(500, 90);
+                yrt.anchoredPosition = (Vector2)end - zone.rect.center + new Vector2(0, Game.Compact ? -80 : -110);
+                yrt.localScale = Vector3.zero;
+                var crown = UI.Rect("WinCrown", pill);
+                crown.anchorMin = crown.anchorMax = new Vector2(0.5f, 1f);
+                crown.sizeDelta = new Vector2(64, 48);
+                UI.Shape(crown, (p, r) => Icons.Crown(p, new Vector2(r.center.x, r.yMin + 2), r.width * 0.9f, 0), "Icon");
+                crown.anchoredPosition = new Vector2(0, 260);
+                yield return Ease.Tween(0.4f, k =>
+                {
+                    if (!pill) return;
+                    pill.localPosition = Vector3.LerpUnclamped(start, end, k);
+                    spring.SetRest(Vector3.one * Mathf.LerpUnclamped(1f, 1.6f, k));
+                    crown.anchoredPosition = new Vector2(0, Mathf.Lerp(260, 6, OutBounce(k)));
+                }, Ease.OutCubic);
+                fx.transform.SetAsLastSibling();
+                fx.Burst(pill.position, 24, new[] { Palette.Gold, Palette.Hex(0xFFF4CF), Palette.Cream }, UIParticles.Kind.Star, 900, 26, 0.8f, 0, zone.up);
+                Haptics.Play(Haptics.Kind.Medium);
+                StartCoroutine(Ease.Tween(0.3f, k => { if (yrt) yrt.localScale = Vector3.one * k; }, Ease.OutBack));
+                wipeFrom = pill.position;
+                yield return new WaitForSecondsRealtime(0.6f);
+            }
+            else yield return new WaitForSecondsRealtime(0.2f);
+
+            // Circle wipe in the winner's colour (Ink for a tie) from their pill; results build under it.
+            var colour = winner >= 0 ? PlayerStyle.Color(winner) : Palette.Ink;
+            var wipe = UI.Rect("WinWipe", transform).Stretch();
+            Vector2 c0 = wipe.InverseTransformPoint(wipeFrom);
+            float radius = 0;
+            var wipeG = UI.Shape(wipe, (p, r) => { if (radius > 0) p.Circle(c0, radius, colour); }, "Circle");
+            float reach = 0;
+            {
+                var r = wipe.rect;
+                foreach (var corner in new[] { new Vector2(r.xMin, r.yMin), new Vector2(r.xMin, r.yMax), new Vector2(r.xMax, r.yMin), new Vector2(r.xMax, r.yMax) })
+                    reach = Mathf.Max(reach, Vector2.Distance(corner, c0));
+            }
+            Sfx.Play(Sfx.Id.Whoosh);
+            yield return Ease.Tween(0.45f, k => { radius = reach * k + 4; wipeG.Redraw(); }, Ease.InCubic);
+
+            if (Game != null) Destroy(Game.gameObject);
+            Game = null;
+            fx.Clear();
+            results = BuildResults(scores, winner);
+            wipe.SetAsLastSibling();
+            yield return Ease.Tween(0.25f, k => wipeG.color = new Color(1, 1, 1, 1 - k), Ease.Linear);
+            Destroy(wipe.gameObject);
+        }
+
+        static float OutBounce(float x)
+        {
+            const float n1 = 7.5625f, d1 = 2.75f;
+            if (x < 1 / d1) return n1 * x * x;
+            if (x < 2 / d1) return n1 * (x -= 1.5f / d1) * x + 0.75f;
+            if (x < 2.5 / d1) return n1 * (x -= 2.25f / d1) * x + 0.9375f;
+            return n1 * (x -= 2.625f / d1) * x + 0.984375f;
+        }
+
+        RectTransform BuildResults(int[] scores, int winner)
         {
             int n = scores.Length;
-            int best = scores.Max();
-            int winners = scores.Count(s => s == best);
-            int winner = n > 1 && winners == 1 ? Array.IndexOf(scores, best) : -1;
             var app = AppRoot.Instance;
-            if (winner >= 0 && app != null) app.SessionWins[winner]++;
+            bool multi = n > 1;
+            if (!multi) winner = -1;   // solo rounds celebrate the score, not a seat
+            if (winner >= 0 && app != null) { app.SessionWins[winner]++; app.SeriesWins[winner]++; }
+            int bestOf = app != null ? app.BestOf : 1;
+            int need = app != null ? app.WinsNeeded : 1;
+            int seriesWinner = -1;
+            if (app != null && bestOf > 1)
+                for (int i = 0; i < n; i++) if (app.SeriesWins[i] >= need) seriesWinner = i;
 
             bool newBest = false;
             int bestEver = 0;
@@ -123,18 +309,29 @@ namespace PlayMates
             }
 
             var root = UI.Rect("Results", transform).Stretch();
-            var heroColor = winner >= 0 ? PlayerStyle.Color(winner) : Palette.Purple;
+            var heroColor = winner >= 0 ? PlayerStyle.Color(winner) : multi ? Palette.Ink : Palette.Purple;
             Backdrop.Create(root, heroColor, heroColor, "ResultsBackdrop");
-            UI.Shape(root, (p, r) => GameIntro.PaintBubbles(p, r, Palette.Darken(heroColor, 0.12f)), "Bubbles");
+            UI.Shape(root, (p, r) => GameIntro.PaintBubbles(p, r, winner >= 0 || !multi ? Palette.Darken(heroColor, 0.12f) : Palette.Hex(0x353E70)), "Bubbles");
             var safe = UI.Rect("Safe", root).Stretch();
             safe.gameObject.AddComponent<SafeArea>();
-            var content = UI.Rect("Content", safe).Stretch(30, 30, 30, 150);   // sits nearer the middle
+            var content = UI.Rect("Content", safe).Stretch(30, 24, 30, n == 2 ? 190 : n >= 3 ? 130 : 170);
+
+            // 2P: a small mirrored headline at the top, for the player across the table.
+            if (n == 2)
+            {
+                var mirror = UI.Text(safe, winner >= 0 ? $"{PlayerStyle.Name(winner)} WINS!" : "IT'S A TIE!", 44, Palette.A(Palette.Cream, 0.9f), TextLook.Outline, "Mirrored");
+                var mrt = mirror.rectTransform;
+                mrt.TopStrip(70);
+                mrt.pivot = new Vector2(0.5f, 0.5f);   // spin about its middle so it stays in place
+                mrt.anchoredPosition = new Vector2(0, -60);
+                mrt.localEulerAngles = new Vector3(0, 0, 180);
+            }
 
             // Hero: winner's face (or trophy) bouncing over the banner.
             var hero = UI.Rect("Hero", content);
             hero.anchorMin = hero.anchorMax = new Vector2(0.5f, 1f);
-            hero.sizeDelta = new Vector2(230, 230);
-            hero.anchoredPosition = new Vector2(0, -150);
+            hero.sizeDelta = new Vector2(210, 210);
+            hero.anchoredPosition = new Vector2(0, -130);
             if (winner >= 0)
             {
                 var face = UI.Rect("Face", hero).Stretch();
@@ -146,7 +343,7 @@ namespace PlayMates
                 }, "WinnerFace");
                 var crown = UI.Rect("Crown", hero);
                 crown.anchorMin = crown.anchorMax = new Vector2(0.5f, 1f);
-                crown.sizeDelta = new Vector2(150, 110);
+                crown.sizeDelta = new Vector2(140, 100);
                 crown.anchoredPosition = new Vector2(0, 6);
                 crown.localEulerAngles = new Vector3(0, 0, 10);
                 UI.Shape(crown, (p, r) => Icons.Crown(p, new Vector2(r.center.x, r.yMin + 8), r.width * 0.8f, 5f), "Icon");
@@ -155,29 +352,85 @@ namespace PlayMates
             Bob.On(hero, 10f, 1.4f, 0f, 4f);
 
             string bannerText = n == 1 ? (newBest ? "NEW BEST!" : "NICE ONE!")
+                              : seriesWinner >= 0 ? $"{PlayerStyle.Name(seriesWinner)} TAKES IT!"
                               : winner >= 0 ? $"{PlayerStyle.Name(winner)} WINS!" : "IT'S A TIE!";
-            var banner = UI.Text(content, bannerText, 104, winner >= 0 ? Palette.Cream : Palette.Gold, TextLook.Outline, "Banner");
+            var banner = UI.Text(content, bannerText, 96, winner >= 0 ? Palette.Cream : Palette.Gold, TextLook.Outline, "Banner");
             var brt = banner.rectTransform;
             brt.anchorMin = new Vector2(0, 1);
             brt.anchorMax = new Vector2(1, 1);
-            brt.sizeDelta = new Vector2(0, 130);
-            brt.anchoredPosition = new Vector2(0, -340);
+            brt.sizeDelta = new Vector2(0, 120);
+            brt.anchoredPosition = new Vector2(0, -305);
             brt.localEulerAngles = new Vector3(0, 0, -4);
             banner.enableAutoSizing = true;
-            banner.fontSizeMin = 60;
-            banner.fontSizeMax = 104;
+            banner.fontSizeMin = 56;
+            banner.fontSizeMax = 96;
+
+            // Series strip: every seat's dot and round wins (and the best-of status).
+            float y = -380;
+            RectTransform strip = null;
+            RectTransform winnerDot = null;
+            if (multi && app != null)
+            {
+                var wins = bestOf > 1 ? app.SeriesWins : app.SessionWins;
+                strip = UI.Rect("Series", content);
+                strip.anchorMin = strip.anchorMax = new Vector2(0.5f, 1);
+                strip.pivot = new Vector2(0.5f, 1);
+                float seatW = 92;
+                float w = 150 + n * seatW;
+                strip.sizeDelta = new Vector2(w, 64);
+                strip.anchoredPosition = new Vector2(0, y);
+                UI.Chunky(strip, Palette.A(Palette.Cream, 0.7f), 32, 0, "Pill");
+                var lab = UI.Text(strip, "SERIES", 30, Palette.Ink, TextLook.Plain, "Label");
+                lab.alignment = TextAlignmentOptions.Left;
+                lab.rectTransform.Stretch(26, 0, 0, 0);
+                for (int i = 0; i < n; i++)
+                {
+                    var seat = UI.Rect($"Seat{i}", strip);
+                    seat.anchorMin = seat.anchorMax = new Vector2(0, 0.5f);
+                    seat.sizeDelta = new Vector2(seatW, 56);
+                    seat.anchoredPosition = new Vector2(150 + seatW * (i + 0.5f), 0);
+                    var dot = UI.Rect("Dot", seat);
+                    dot.anchorMin = dot.anchorMax = new Vector2(0, 0.5f);
+                    dot.sizeDelta = new Vector2(34, 34);
+                    dot.anchoredPosition = new Vector2(24, 0);
+                    var dc = PlayerStyle.Color(i);
+                    UI.Shape(dot, (p, r) => Glyphs.SeatDot(p, r.center, 12, dc), "Dot");
+                    var count = UI.Text(seat, wins[i].ToString(), 38, Palette.Ink, TextLook.Plain, "Wins");
+                    count.alignment = TextAlignmentOptions.Left;
+                    count.rectTransform.Stretch(48, 0, 0, 0);
+                    if (i == winner) winnerDot = seat;
+                }
+                y -= 70;
+                if (bestOf > 1)
+                {
+                    string status;
+                    if (seriesWinner >= 0) status = $"{PlayerStyle.Name(seriesWinner)} WINS THE BEST OF {bestOf}!";
+                    else
+                    {
+                        int lead = 0;
+                        for (int i = 0; i < n; i++) if (app.SeriesWins[i] > app.SeriesWins[lead]) lead = i;
+                        status = app.SeriesWins[lead] == need - 1 && app.SeriesWins[lead] > 0 ? "MATCH POINT!" : $"BEST OF {bestOf} · FIRST TO {need}";
+                    }
+                    var st = UI.Text(content, status, 32, Palette.Cream, TextLook.Outline, "SeriesStatus");
+                    st.rectTransform.TopStrip(44);
+                    st.rectTransform.anchoredPosition = new Vector2(0, y);
+                    y -= 48;
+                }
+                y -= 10;
+            }
+            else y -= 10;
 
             // Score panel.
             var panelRT = UI.Rect("Panel", content);
             panelRT.anchorMin = new Vector2(0, 1);
             panelRT.anchorMax = new Vector2(1, 1);
             panelRT.pivot = new Vector2(0.5f, 1);
-            float rowH = 100;
-            float panelH = n == 1 ? 250 : n * rowH + 56;
+            float rowH = n >= 3 ? 86 : 100;
+            float panelH = n == 1 ? 250 : n * rowH + 48;
             panelRT.sizeDelta = new Vector2(0, panelH);
-            panelRT.anchoredPosition = new Vector2(0, -430);
+            panelRT.anchoredPosition = new Vector2(0, y);
             UI.Chunky(panelRT, Palette.Cream, 40, 14, "Box");
-            var rows = UI.Rect("Rows", panelRT).Stretch(24, 30, 24, 18);
+            var rows = UI.Rect("Rows", panelRT).Stretch(24, 26, 24, 18);
 
             var countUps = new (TextMeshProUGUI label, int value)[n];
             if (n == 1)
@@ -186,7 +439,6 @@ namespace PlayMates
                 big.rectTransform.Stretch(0, 60, 0, 0);
                 countUps[0] = (big, scores[0]);
                 var bestL = UI.Text(rows, $"Best: {bestEver}", 40, Palette.Ink, TextLook.Plain, "Best");
-                bestL.rectTransform.TopStrip(60);
                 bestL.rectTransform.anchorMin = bestL.rectTransform.anchorMax = new Vector2(0.5f, 0);
                 bestL.rectTransform.pivot = new Vector2(0.5f, 0);
                 bestL.rectTransform.sizeDelta = new Vector2(400, 60);
@@ -194,7 +446,9 @@ namespace PlayMates
             }
             else
             {
-                var order = Enumerable.Range(0, n).OrderByDescending(i => scores[i]).ToArray();
+                var order = new int[n];
+                for (int i = 0; i < n; i++) order[i] = i;
+                Array.Sort(order, (a, b) => scores[b] != scores[a] ? scores[b].CompareTo(scores[a]) : a.CompareTo(b));
                 int rank = 0;
                 for (int pos = 0; pos < n; pos++)
                 {
@@ -209,15 +463,15 @@ namespace PlayMates
 
                     var medalRT = UI.Rect("Medal", row);
                     medalRT.anchorMin = medalRT.anchorMax = new Vector2(0, 0.5f);
-                    medalRT.sizeDelta = new Vector2(70, 70);
+                    medalRT.sizeDelta = new Vector2(66, 66);
                     medalRT.anchoredPosition = new Vector2(35, 0);
                     int rk = rank;
                     UI.Shape(medalRT, (p, r) => Icons.Medal(p, r, rk), "Icon");
-                    UI.Text(medalRT, (rank + 1).ToString(), 38, Palette.Ink, TextLook.Plain, "Rank");
+                    UI.Text(medalRT, (rank + 1).ToString(), 36, Palette.Ink, TextLook.Plain, "Rank");
 
                     var faceRT = UI.Rect("Face", row);
                     faceRT.anchorMin = faceRT.anchorMax = new Vector2(0, 0.5f);
-                    faceRT.sizeDelta = new Vector2(80, 80);
+                    faceRT.sizeDelta = new Vector2(76, 76);
                     faceRT.anchoredPosition = new Vector2(125, 0);
                     int pi = i;
                     var mood = rank == 0 ? Icons.Mood.Happy : Icons.Mood.Sad;
@@ -227,59 +481,94 @@ namespace PlayMates
                     name.alignment = TextAlignmentOptions.Left;
                     name.rectTransform.Stretch(180, 0, 0, 0);
 
-                    int wins = app != null ? app.SessionWins[i] : 0;
-                    if (wins > 0)
-                    {
-                        var winsL = UI.Text(row, $"{wins} win{(wins == 1 ? "" : "s")}", 26, Palette.Muted, TextLook.Plain, "Wins");
-                        winsL.alignment = TextAlignmentOptions.Left;
-                        winsL.rectTransform.Stretch(268, 0, 0, 0);
-                    }
-
                     var score = UI.Text(row, "0", 58, PlayerStyle.Color(i), TextLook.Outline, "Score");
                     score.alignment = TextAlignmentOptions.Right;
                     score.rectTransform.Stretch(0, 0, 8, 0);
                     countUps[pos] = (score, scores[i]);
                 }
             }
+            y -= panelH + 30;
 
-            // Buttons.
+            // Buttons: a big REMATCH, and two small circles under it (Home, Setup).
             var buttons = UI.Rect("Buttons", content);
             buttons.anchorMin = new Vector2(0, 1);
             buttons.anchorMax = new Vector2(1, 1);
             buttons.pivot = new Vector2(0.5f, 1);
-            buttons.sizeDelta = new Vector2(0, 120);
-            buttons.anchoredPosition = new Vector2(0, -430 - panelH - 36);
-            var again = UI.Button(buttons, "Play Again", Palette.Good, 44, 34, 14, "PlayAgain");
-            ((RectTransform)again.transform).Anchor(new Vector2(0, 0), new Vector2(0.58f, 1));
-            ((RectTransform)again.transform).offsetMax = new Vector2(-10, 0);
-            again.Clicked += () => AppRoot.Instance.Go(NewRound);
-            var home = UI.Button(buttons, "Home", Palette.SkyBottom, 44, 34, 14, "Home");
-            ((RectTransform)home.transform).Anchor(new Vector2(0.58f, 0), new Vector2(1, 1));
-            ((RectTransform)home.transform).offsetMin = new Vector2(10, 0);
-            home.Clicked += () => Closed?.Invoke();
+            buttons.sizeDelta = new Vector2(0, 270);
+            buttons.anchoredPosition = new Vector2(0, y);
+
+            var reRT = UI.Rect("RematchArea", buttons);
+            reRT.anchorMin = new Vector2(0, 1);
+            reRT.anchorMax = new Vector2(1, 1);
+            reRT.pivot = new Vector2(0.5f, 1);
+            reRT.sizeDelta = new Vector2(0, 124);
+            reRT.anchoredPosition = Vector2.zero;
+            string rematchLabel = seriesWinner >= 0 ? "NEW SERIES" : "REMATCH";
+            var again = UI.Button(reRT, rematchLabel, Palette.Hex(0x3DBE7A), 60, 62, 10, "Rematch");
+            var againLabel = again.Content.Find("Label").GetComponent<TextMeshProUGUI>();
+            againLabel.rectTransform.offsetMin = new Vector2(70, 0);
+            var reGlyph = UI.Rect("Glyph", again.Content);
+            reGlyph.anchorMin = reGlyph.anchorMax = new Vector2(0.5f, 0.5f);
+            reGlyph.sizeDelta = new Vector2(86, 86);
+            reGlyph.anchoredPosition = new Vector2(seriesWinner >= 0 ? -190 : -150, 0);
+            UI.Shape(reGlyph, (p, r) => Glyphs.Replay(p, r, Palette.Cream), "Icon");
+            again.Clicked += () =>
+            {
+                if (seriesWinner >= 0) app?.ResetSeries();
+                AppRoot.Instance.Go(NewRound);
+            };
+
+            void Circle(string name, string label, float x, Action<Painter, Rect> glyph, Action act)
+            {
+                var rt = UI.Rect(name, buttons);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1);
+                rt.pivot = new Vector2(0.5f, 1);
+                rt.sizeDelta = new Vector2(96, 98);
+                rt.anchoredPosition = new Vector2(x, -146);
+                var b = UI.Button(rt, null, Palette.Cream, 0, 48, 6, "Button");
+                UI.Shape(b.Content, glyph, "Glyph");
+                b.Clicked += act;
+                var l = UI.Text(rt, label, 28, Palette.Cream, TextLook.Outline, "Label");
+                l.rectTransform.anchorMin = new Vector2(0.5f, 0);
+                l.rectTransform.anchorMax = new Vector2(0.5f, 0);
+                l.rectTransform.pivot = new Vector2(0.5f, 1);
+                l.rectTransform.sizeDelta = new Vector2(200, 36);
+                l.rectTransform.anchoredPosition = new Vector2(0, -4);
+            }
+            Circle("Home", "HOME", -90, (p, r) => Glyphs.House(p, r, Palette.Ink), () => Closed?.Invoke());
+            Circle("Setup", "SETUP", 90, (p, r) => Glyphs.Sliders(p, r, Palette.Ink), () => ChangeSetup?.Invoke());
 
             fx.transform.SetAsLastSibling();
-            StartCoroutine(Celebrate(root, hero, brt, panelRT, buttons, countUps, winner >= 0 || newBest || n == 1));
+            StartCoroutine(Celebrate(root, hero, brt, strip, winnerDot, panelRT, buttons, reRT, countUps, winner >= 0 || newBest || n == 1));
             return root;
         }
 
-        IEnumerator Celebrate(RectTransform root, RectTransform hero, RectTransform banner, RectTransform panel,
-            RectTransform buttons, (TextMeshProUGUI label, int value)[] countUps, bool party)
+        IEnumerator Celebrate(RectTransform root, RectTransform hero, RectTransform banner, RectTransform strip, RectTransform winnerDot,
+            RectTransform panel, RectTransform buttons, RectTransform rematch, (TextMeshProUGUI label, int value)[] countUps, bool party)
         {
-            // Flash → sting → banner → payoff (scores count up) → hold.
-            Fx.Flash(this, root, Palette.A(Palette.Gold, 0.6f), 0.15f);
+            // Sting → hero → banner → series → payoff (scores count up) → REMATCH.
             Sfx.Play(Sfx.Id.Win, 1f, 1f, 0);
-            Haptics.Play(Haptics.Kind.Heavy);
-            foreach (var t in new Transform[] { hero, banner, panel, buttons }) t.localScale = Vector3.zero;
+            foreach (var t in new Transform[] { hero, banner, strip, panel, buttons }) if (t) t.localScale = Vector3.zero;
 
             yield return Ease.Tween(0.4f, k => hero.localScale = Vector3.one * k, Ease.OutBack);
             if (party) fx.Confetti(110);
             fx.Burst(hero.position, 30, Palette.Confetti, UIParticles.Kind.Star, 900, 26, 0.9f, 1200);
-            yield return Ease.Tween(0.35f, k => banner.localScale = Vector3.one * k, Ease.OutBack);
+            yield return Ease.Tween(0.3f, k => banner.localScale = Vector3.one * k, Ease.OutBack);
+            if (strip)
+            {
+                yield return Ease.Tween(0.25f, k => strip.localScale = Vector3.one * k, Ease.OutBack);
+                if (winnerDot)
+                {
+                    Spring.Pop(winnerDot, 8f);
+                    fx.Burst(winnerDot.position, 10, Fx.GoldSparks, UIParticles.Kind.Star, 420, 18, 0.5f, 0);
+                    Sfx.Play(Sfx.Id.Tick, 0.8f, 1.5f, 0);
+                }
+            }
             yield return Ease.Tween(0.3f, k => panel.localScale = Vector3.one * k, Ease.OutBack);
 
             // Count the scores up.
-            int maxAbs = Mathf.Max(1, countUps.Max(c => Mathf.Abs(c.value)));
+            int maxAbs = 1;
+            foreach (var c in countUps) maxAbs = Mathf.Max(maxAbs, Mathf.Abs(c.value));
             float dur = Mathf.Clamp(maxAbs * 0.04f, 0.4f, 1.1f);
             int lastShown = 0;
             yield return Ease.Tween(dur, k =>
@@ -292,6 +581,15 @@ namespace PlayMates
             foreach (var (label, _) in countUps) if (label != null) Spring.Pop(label.transform, 5f);
 
             yield return Ease.Tween(0.3f, k => buttons.localScale = Vector3.one * k, Ease.OutBack);
+            Haptics.Play(Haptics.Kind.Medium);
+
+            // REMATCH breathes after a moment, so the next round is the obvious tap.
+            yield return new WaitForSecondsRealtime(2f);
+            while (rematch != null)
+            {
+                Spring.Pop(rematch, 1.6f);
+                yield return new WaitForSecondsRealtime(1.6f);
+            }
         }
     }
 }

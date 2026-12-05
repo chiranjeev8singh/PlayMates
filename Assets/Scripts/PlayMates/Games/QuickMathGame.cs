@@ -13,6 +13,7 @@ namespace PlayMates
         public struct Question { public string Text; public int Answer; public int[] Options; }
 
         public int[] Scores { get; private set; }
+        protected override int[] HudScores => Scores;
         public Question[] Questions { get; private set; }
         public ChunkyBox[][] Options { get; private set; }   // [player][0..2]
         public int TimeLeft = 20;
@@ -33,7 +34,7 @@ namespace PlayMates
                 Questions = new Question[PlayerCount];
                 Options = new ChunkyBox[PlayerCount][];
                 optionLabels = new TextMeshProUGUI[PlayerCount][];
-                headers = new ZoneHeader[PlayerCount];
+                Huds = headers = new ZoneHeader[PlayerCount];
                 questionLabels = new TextMeshProUGUI[PlayerCount];
                 cards = new ChunkyBox[PlayerCount];
             }

@@ -20,6 +20,7 @@ namespace PlayMates
         readonly List<Pressable> segments = new List<Pressable>();
         readonly List<Pressable> cards = new List<Pressable>();
         readonly List<TextMeshProUGUI> numbers = new List<TextMeshProUGUI>();
+        readonly List<ShapeGraphic> seatDots = new List<ShapeGraphic>();
         RectTransform grid;
         GridLayoutGroup gridLayout;
         float lastWidth = -1;
@@ -49,22 +50,33 @@ namespace PlayMates
 
             BuildHeader(content);
 
-            // ── Players: four round picks ────────────────────────────────────────
-            var playersL = UI.Text(content, "PLAYERS", 34, Palette.Muted, TextLook.Plain, "PlayersLabel");
+            // ── Who's playing: four seat pills, each a number over that many seat dots ──
+            var playersL = UI.Text(content, "WHO'S PLAYING?", 34, Palette.Muted, TextLook.Plain, "PlayersLabel");
             playersL.Layout(prefHeight: 40, flexHeight: 0);
             var seg = UI.Rect("PlayerPicker", content);
-            seg.Layout(prefHeight: 118, flexHeight: 0);   // don't let the buttons' stretch take the list's space
+            seg.Layout(prefHeight: 128, flexHeight: 0);   // don't let the buttons' stretch take the list's space
             for (int n = 1; n <= 4; n++)
             {
                 int count = n;
                 var cell = UI.Rect($"Players{n}", seg);
                 cell.anchorMin = cell.anchorMax = new Vector2((n - 0.5f) / 4f, 0.5f);
-                cell.sizeDelta = new Vector2(112, 112);
-                var b = UI.Button(cell, null, Palette.Cream, 0, 56, 6, "Button");
-                var num = UI.Text(b.Content, count.ToString(), 60, Palette.Muted, TextLook.Plain, "Number");
+                cell.sizeDelta = new Vector2(146, 120);
+                var b = UI.Button(cell, null, Palette.Cream, 0, 40, 6, "Button");
+                var num = UI.Text(b.Content, count.ToString(), 52, Palette.Ink, TextLook.Plain, "Number");
+                num.rectTransform.Stretch(0, 38, 0, 0);
+                int slot = n - 1;
+                var dots = UI.Shape(b.Content, (p, r) =>
+                {
+                    bool on = PlayerCount == count;
+                    float d = 26f, y = r.yMin + 28f;
+                    float x0 = r.center.x - (count - 1) * d / 2f;
+                    for (int k = 0; k < count; k++)
+                        Glyphs.SeatDot(p, new Vector2(x0 + k * d, y), 8.5f, PlayerStyle.Color(k), on ? Palette.Cream : Palette.A(Palette.Cream, 0f));
+                }, "Seats");
                 b.Clicked += () => Select(count);
                 segments.Add(b);
                 numbers.Add(num);
+                seatDots.Add(dots);
             }
 
             var scrollRT = UI.Rect("Scroll", content);
@@ -104,13 +116,14 @@ namespace PlayMates
         {
             var header = UI.Rect("Header", content);
             header.Layout(prefHeight: 330, flexHeight: 0);
-            var panelCol = PlayerStyle.Color(1);
+            // Ink, not a seat colour: player colours are kept for the players.
+            var panelCol = Palette.Ink;
             UI.Shape(header, (p, r) =>
             {
                 // Reach past the content insets (26) to the screen edges, and far up past the top.
                 var panel = new Rect(r.x - 26, r.y, r.width + 52, r.height + 2000);
                 p.RoundedRect(panel, 60, panelCol);
-                var tone = Palette.Darken(panelCol, 0.1f);
+                var tone = Palette.Hex(0x353E70);
                 p.Circle(new Vector2(panel.xMin + 70, r.yMax - 40), 150, tone);
                 p.Circle(new Vector2(panel.xMax - 60, r.y + 110), 110, tone);
             }, "Panel");
@@ -123,6 +136,7 @@ namespace PlayMates
             bar.anchoredPosition = new Vector2(0, -14);
             MakeToggle(bar, 0, (p, r) => Icons.Speaker(p, r, Sfx.SoundOn), () => Sfx.SoundOn = !Sfx.SoundOn);
             MakeToggle(bar, 1, (p, r) => Icons.Note(p, r, Sfx.MusicOn), () => Sfx.MusicOn = !Sfx.MusicOn);
+            MakeToggle(bar, 2, (p, r) => Glyphs.Phone(p, r, Haptics.On), () => { Haptics.On = !Haptics.On; Haptics.Play(Haptics.Kind.Medium); });
 
             var title = UI.Text(header, "PLAYMATES", 112, Palette.Cream, TextLook.Outline, "Title");
             title.rectTransform.anchorMin = new Vector2(0, 0.5f);
@@ -195,9 +209,11 @@ namespace PlayMates
             for (int k = 0; k < segments.Count; k++)
             {
                 bool on = k + 1 == n;
-                segments[k].Box.SetFill(on ? Palette.Hex(0x3DBE7A) : Palette.Cream);
-                numbers[k].color = on ? Palette.Cream : Palette.Muted;
-                if (on && !silent) Spring.Pop(segments[k].transform, 7f);
+                segments[k].Box.SetFill(on ? Palette.Ink : Palette.Cream);
+                numbers[k].color = on ? Palette.Cream : Palette.Ink;
+                seatDots[k].Redraw();
+                Spring.On(segments[k].transform).SetRest(Vector3.one * (on ? 1.04f : 1f));
+                if (on && !silent) { Spring.Pop(segments[k].transform, 7f); Haptics.Play(Haptics.Kind.Light); }
             }
             cards.Clear();
             for (int c = grid.childCount - 1; c >= 0; c--) Destroy(grid.GetChild(c).gameObject);
@@ -241,6 +257,29 @@ namespace PlayMates
             sub.enableAutoSizing = true;
             sub.fontSizeMin = 22;
             sub.fontSizeMax = 28;
+
+            // The win condition at a glance, top-right.
+            if (!string.IsNullOrEmpty(g.Chip))
+            {
+                var chip = UI.Rect("Chip", face);
+                chip.anchorMin = chip.anchorMax = new Vector2(1, 1);
+                chip.pivot = new Vector2(1, 1);
+                chip.sizeDelta = new Vector2(Mathf.Max(150, g.Chip.Length * 15 + 36), 40);
+                chip.anchoredPosition = new Vector2(-16, -14);
+                UI.Chunky(chip, Palette.A(Palette.Cream, 0.75f), 20, 0, "Pill");
+                UI.Text(chip, g.Chip, 24, Palette.Ink, TextLook.Plain, "Label");
+            }
+            if (g.Id == AppRoot.LastPlayed)
+            {
+                var tagRT = UI.Rect("LastPlayed", face);
+                tagRT.anchorMin = tagRT.anchorMax = new Vector2(0, 1);
+                tagRT.pivot = new Vector2(0, 1);
+                tagRT.sizeDelta = new Vector2(176, 40);
+                tagRT.anchoredPosition = new Vector2(30, -14);
+                UI.Chunky(tagRT, Palette.Gold, 20, 0, "Pill");
+                UI.Text(tagRT, "LAST PLAYED", 24, Palette.Ink, TextLook.Plain, "Label");
+                title.rectTransform.offsetMax = new Vector2(title.rectTransform.offsetMax.x, -50);
+            }
 
             b.Clicked += () => PlayRequested?.Invoke(g, PlayerCount);
             cards.Add(b);

@@ -13,25 +13,73 @@ namespace PlayMates
         public Action<Painter, Rect> PaintIcon;     // card icon
         public string Rules;                        // one or two sentences for the intro screen
         public bool HasDifficulty = true;           // show the Easy/Normal/Hard picker
+        public string Chip;                         // the win condition at a glance: "FIRST TO 20", "10 SECONDS"
+        public HelpRow[] Help;                      // the how-to-play card's icon rows
+        public string HelpFooter;                   // one line under the rows
+    }
+
+    /// <summary>One line of the how-to-play card: a small picture and a short sentence.</summary>
+    public struct HelpRow
+    {
+        public Action<Painter, Rect> Icon;
+        public string Text;
+        public HelpRow(Action<Painter, Rect> icon, string text) { Icon = icon; Text = text; }
     }
 
     /// <summary>Every mini game in the app. To add one: write a MiniGame subclass and add an entry here.</summary>
     public static class GameCatalog
     {
+        /// <summary>The game's own side-view critter, sized for a help-row disc.</summary>
+        static void HelpCritter(Painter p, Rect r, Icons.Critter kind, Color? team)
+        {
+            float size = Mathf.Min(r.width, r.height);
+            float head = size * (kind == Icons.Critter.Bomb ? 0.34f : 0.3f);
+            // Head only (body depth 0): the help row shows who it is, not the hole.
+            Icons.PaintCritter(p, r.center + new Vector2(0, kind == Icons.Critter.Bomb ? -size * 0.04f : 0), head / 0.27f, kind, false, 0, 0, team);
+        }
+
         public static readonly IReadOnlyList<GameInfo> All = new List<GameInfo>
         {
             new GameInfo { Id = "whack", Title = "Whack-a-Mole", Subtitle = "Bop the moles in your colour!",
                 Rules = "Only bop moles wearing your colour! Gold is +3, bombs are -2. First to 20 wins!",
-                Color = Palette.Grass, GameType = typeof(WhackAMoleGame), PaintIcon = Icons.MoleCard },
+                Color = Palette.Grass, GameType = typeof(WhackAMoleGame), PaintIcon = Icons.MoleCard, Chip = "FIRST TO 20",
+                Help = new[]
+                {
+                    new HelpRow(Icons.MoleCard, "Bop moles wearing YOUR colour: +1"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Golden, null), "Gold mole: +3"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Bomb, null), "Bomb: -2. Don't touch!"),
+                },
+                HelpFooter = "Hold the phone flat between you. First to 20 wins!" },
             new GameInfo { Id = "tap_race", Title = "Tap Race", Subtitle = "Tap tap tap! Fastest fingers win",
                 Rules = "Smash your button as fast as you can. Most taps in 10 seconds wins!", HasDifficulty = false,
-                Color = Palette.Orange, GameType = typeof(TapRaceGame), PaintIcon = Icons.TapCard },
+                Color = Palette.Orange, GameType = typeof(TapRaceGame), PaintIcon = Icons.TapCard, Chip = "10 SECONDS",
+                Help = new[]
+                {
+                    new HelpRow(Icons.TapCard, "Smash YOUR button as fast as you can"),
+                    new HelpRow((p, r) => Glyphs.Clock(p, r, Palette.Ink), "You have 10 seconds"),
+                    new HelpRow(Icons.Trophy, "Most taps wins!"),
+                },
+                HelpFooter = "Hold the phone flat between you. Ready, steady, tap!" },
             new GameInfo { Id = "reaction", Title = "Reaction", Subtitle = "Wait for green... then TAP!",
                 Rules = "Wait for the light to turn green, then tap first. Too early costs a point!", HasDifficulty = false,
-                Color = Palette.Teal, GameType = typeof(ReactionGame), PaintIcon = Icons.BoltCard },
+                Color = Palette.Teal, GameType = typeof(ReactionGame), PaintIcon = Icons.BoltCard, Chip = "3 ROUNDS",
+                Help = new[]
+                {
+                    new HelpRow(Icons.BoltCard, "Wait for the light to turn green"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Hex(0x3DBE7A), Icons.Mood.Happy), "Then tap first: +1"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Bad, Icons.Mood.Sad), "Too early: -1"),
+                },
+                HelpFooter = "Hold the phone flat between you. Best after 3 rounds wins!" },
             new GameInfo { Id = "math", Title = "Quick Math", Subtitle = "Solve sums before time runs out",
                 Rules = "Tap the right answer as fast as you can. Wrong answers cost a point!",
-                Color = Palette.Purple, GameType = typeof(QuickMathGame), PaintIcon = Icons.MathCard },
+                Color = Palette.Purple, GameType = typeof(QuickMathGame), PaintIcon = Icons.MathCard, Chip = "20 SECONDS",
+                Help = new[]
+                {
+                    new HelpRow(Icons.MathCard, "Solve the sum on your side"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Hex(0x3DBE7A), Icons.Mood.Happy), "Right answer: +1"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Bad, Icons.Mood.Sad), "Wrong answer: -1"),
+                },
+                HelpFooter = "Hold the phone flat between you. Most points in 20 seconds wins!" },
         };
     }
 }

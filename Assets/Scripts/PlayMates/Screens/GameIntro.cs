@@ -21,7 +21,12 @@ namespace PlayMates
         static readonly Icons.Mood[] Moods = { Icons.Mood.Happy, Icons.Mood.Cool, Icons.Mood.Fierce };
         static Color LevelColor(int k) => k switch { 0 => Palette.Hex(0x3DBE7A), 1 => Palette.Hex(0xF5A623), _ => Palette.Hex(0xF25F5C) };
 
+        /// <summary>Where the colour header ends (fraction of the height from the bottom): it takes the top 44%.</summary>
+        const float Split = 0.56f;
+        static readonly int[] BestOfs = { 1, 3, 5 };
+
         LevelSlider slider;
+        TextMeshProUGUI bestOfLabel;
         TextMeshProUGUI levelName;
         ShapeGraphic bigFace;
 
@@ -52,7 +57,7 @@ namespace PlayMates
 
             // ── Top: the game's colour panel ─────────────────────────────────────────
             var top = UI.Rect("Top", root);
-            top.anchorMin = new Vector2(0, 0.48f);
+            top.anchorMin = new Vector2(0, Split);
             top.anchorMax = Vector2.one;
             top.offsetMin = top.offsetMax = Vector2.zero;
             UI.Shape(top, (p, r) =>
@@ -66,7 +71,7 @@ namespace PlayMates
             // Content lives in one full-screen safe rect (SafeArea anchors are screen fractions).
             var safe = UI.Rect("Safe", root).Stretch();
             safe.gameObject.AddComponent<SafeArea>();
-            var safeTop = UI.Rect("TopContent", safe).Anchor(new Vector2(0, 0.48f), Vector2.one);
+            var safeTop = UI.Rect("TopContent", safe).Anchor(new Vector2(0, Split), Vector2.one);
 
             var backRT = UI.Rect("Back", safeTop);
             backRT.anchorMin = backRT.anchorMax = new Vector2(0, 1);
@@ -93,23 +98,43 @@ namespace PlayMates
             rules.rectTransform.anchorMin = new Vector2(0, 1);
             rules.rectTransform.anchorMax = new Vector2(1, 1);
             rules.rectTransform.pivot = new Vector2(0.5f, 1);
-            rules.rectTransform.sizeDelta = new Vector2(-70, 130);
+            rules.rectTransform.sizeDelta = new Vector2(-70, 96);
             rules.rectTransform.anchoredPosition = new Vector2(0, -118);
             rules.enableAutoSizing = true;
             rules.fontSizeMin = 24;
             rules.fontSizeMax = 32;
 
             var icon = UI.Rect("Icon", safeTop);
-            icon.anchorMin = icon.anchorMax = new Vector2(0.5f, 0.36f);
-            icon.sizeDelta = new Vector2(380, 330);
+            icon.anchorMin = icon.anchorMax = new Vector2(0.5f, 0.3f);
+            icon.sizeDelta = new Vector2(323, 280);
             icon.anchoredPosition = Vector2.zero;
             UI.Shape(icon, Info.PaintIcon, "IconShape");
             Bob.On(icon, 8f, 2f, 0f, 3f);
 
             // ── Bottom: who's playing, difficulty, PLAY ──────────────────────────────
-            var safeBottom = UI.Rect("BottomContent", safe).Anchor(Vector2.zero, new Vector2(1, 0.48f));
+            var safeBottom = UI.Rect("BottomContent", safe).Anchor(Vector2.zero, new Vector2(1, Split));
 
-            float y = -40;
+            // Seat strip: who is playing, in their colours ("● P1  ● P2").
+            var seats = UI.Rect("Seats", safeBottom);
+            seats.anchorMin = seats.anchorMax = new Vector2(0.5f, 1);
+            seats.pivot = new Vector2(0.5f, 1);
+            float seatW = 116;
+            seats.sizeDelta = new Vector2(seatW * players, 48);
+            seats.anchoredPosition = new Vector2(0, -26);
+            for (int i = 0; i < players; i++)
+            {
+                var seat = UI.Rect($"Seat{i}", seats);
+                seat.anchorMin = seat.anchorMax = new Vector2(0, 0.5f);
+                seat.sizeDelta = new Vector2(seatW, 48);
+                seat.anchoredPosition = new Vector2(seatW * (i + 0.5f), 0);
+                var dc = PlayerStyle.Color(i);
+                var dot = UI.Shape(seat, (p, r) => Glyphs.SeatDot(p, new Vector2(r.xMin + 26, r.center.y), 11, dc), "Dot");
+                var name = UI.Text(seat, PlayerStyle.Name(i), 36, dc, TextLook.Plain, "Name");
+                name.alignment = TextAlignmentOptions.Left;
+                name.rectTransform.Stretch(48, 0, 0, 0);
+            }
+
+            float y = -96;
             if (Info.HasDifficulty)
             {
                 // The face sits on a white disc so every level colour reads on the light background.
@@ -162,6 +187,39 @@ namespace PlayMates
                 lRT.anchoredPosition = new Vector2(0, y - 60);
             }
 
+            // Chips: the win condition (read-only) and the series length (tap to cycle 1 / 3 / 5).
+            var chips = UI.Rect("Chips", safeBottom);
+            chips.anchorMin = chips.anchorMax = new Vector2(0.5f, 0);
+            chips.pivot = new Vector2(0.5f, 0);
+            chips.sizeDelta = new Vector2(560, 56);
+            chips.anchoredPosition = new Vector2(0, 196);
+            if (!string.IsNullOrEmpty(Info.Chip))
+            {
+                var c1 = UI.Rect("Target", chips);
+                c1.anchorMin = new Vector2(0, 0);
+                c1.anchorMax = new Vector2(0.5f, 1);
+                c1.offsetMin = new Vector2(0, 0);
+                c1.offsetMax = new Vector2(-8, 0);
+                UI.Chunky(c1, Palette.Cream, 28, 0, "Pill");
+                UI.Text(c1, Info.Chip, 30, Palette.Ink, TextLook.Plain, "Label");
+            }
+            var c2 = UI.Rect("BestOf", chips);
+            c2.anchorMin = new Vector2(string.IsNullOrEmpty(Info.Chip) ? 0.25f : 0.5f, 0);
+            c2.anchorMax = new Vector2(string.IsNullOrEmpty(Info.Chip) ? 0.75f : 1f, 1);
+            c2.offsetMin = new Vector2(8, 0);
+            c2.offsetMax = Vector2.zero;
+            var bestOfBtn = UI.Button(c2, null, Palette.Cream, 0, 28, 0, "Button");
+            bestOfLabel = UI.Text(bestOfBtn.Content, "", 30, Palette.Ink, TextLook.Plain, "Label");
+            bestOfLabel.rectTransform.offsetMax = new Vector2(-30, 0);
+            UI.Shape(bestOfBtn.Content, (p, r) =>
+            {
+                // A small "cycle" chevron on the right tells it can be tapped.
+                var c = new Vector2(r.xMax - 30, r.center.y);
+                p.Polygon(new[] { c + new Vector2(-8, 6), c + new Vector2(8, 6), c + new Vector2(0, -6) }, Palette.Muted);
+            }, "Caret");
+            ShowBestOf();
+            bestOfBtn.Clicked += CycleBestOf;
+
             var playRT = UI.Rect("Play", safeBottom);
             playRT.anchorMin = playRT.anchorMax = new Vector2(0.5f, 0);
             playRT.pivot = new Vector2(0.5f, 0);
@@ -170,6 +228,7 @@ namespace PlayMates
             PlayButton = UI.Button(playRT, "PLAY", Palette.Hex(0x3DBE7A), 64, 62, 10, "Button");
             PlayButton.Clicked += () =>
             {
+                Haptics.Play(Haptics.Kind.Medium);
                 PlayerPrefs.SetInt($"pm.diff.{Info.Id}", Difficulty);
                 Play?.Invoke(Difficulty);
             };
@@ -185,35 +244,85 @@ namespace PlayMates
             help.Clicked += () => ShowHelp(root);
         }
 
-        /// <summary>How-to-play card over a dimmed screen. Tap anywhere to close.</summary>
+        /// <summary>Series length: best of 1, 3 or 5. Public for tests.</summary>
+        public void CycleBestOf()
+        {
+            var app = AppRoot.Instance;
+            if (app == null) return;
+            int k = Array.IndexOf(BestOfs, app.BestOf);
+            app.BestOf = BestOfs[(k + 1) % BestOfs.Length];
+            ShowBestOf();
+            Spring.Pop(bestOfLabel.transform.parent, 5f);
+        }
+
+        void ShowBestOf()
+        {
+            int b = AppRoot.Instance != null ? AppRoot.Instance.BestOf : 1;
+            bestOfLabel.text = b == 1 ? "ONE ROUND" : $"BEST OF {b}";
+        }
+
+        /// <summary>How-to-play card over a dimmed screen: three picture rows and GOT IT.
+        /// Tapping outside the card also closes it.</summary>
         public void ShowHelp(RectTransform root)
         {
             var over = UI.Rect("HelpOverlay", root).Stretch();
             var dim = UI.Box(over, Palette.A(Palette.Ink, 0.6f), 0, "Dim");
             dim.raycastTarget = true;
-            var cardRT = UI.Rect("Card", over);
-            cardRT.anchorMin = cardRT.anchorMax = new Vector2(0.5f, 0.5f);
-            cardRT.sizeDelta = new Vector2(600, 560);
-            UI.Chunky(cardRT, Palette.Cream, 48, 0, "Box");
-            var t = UI.Text(cardRT, "HOW TO PLAY", 56, Info.Color, TextLook.Plain, "Title");
-            t.rectTransform.anchorMin = new Vector2(0, 1);
-            t.rectTransform.anchorMax = new Vector2(1, 1);
-            t.rectTransform.pivot = new Vector2(0.5f, 1);
-            t.rectTransform.sizeDelta = new Vector2(0, 80);
-            t.rectTransform.anchoredPosition = new Vector2(0, -34);
-            var body = UI.Text(cardRT, (Info.Rules ?? Info.Subtitle) + "\n\nEach player plays on their own side of the screen. Hold the phone flat between you!", 34, Palette.Ink, TextLook.Plain, "Body");
-            body.textWrappingMode = TextWrappingModes.Normal;
-            body.alignment = TextAlignmentOptions.Top;
-            body.rectTransform.Stretch(44, 90, 44, 130);
-            var close = UI.Text(cardRT, "Tap anywhere to close", 28, Palette.Muted, TextLook.Plain, "Close");
-            close.rectTransform.anchorMin = Vector2.zero;
-            close.rectTransform.anchorMax = new Vector2(1, 0);
-            close.rectTransform.pivot = new Vector2(0.5f, 0);
-            close.rectTransform.sizeDelta = new Vector2(0, 60);
-            close.rectTransform.anchoredPosition = new Vector2(0, 26);
             var closer = over.gameObject.AddComponent<Pressable>();
             closer.Silent = true;
             closer.Clicked += () => Destroy(over.gameObject);
+
+            var rowsData = Info.Help ?? new[] { new HelpRow(Info.PaintIcon, Info.Rules ?? Info.Subtitle) };
+            float rowH = 112;
+            var cardRT = UI.Rect("Card", over);
+            cardRT.anchorMin = cardRT.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRT.sizeDelta = new Vector2(620, 150 + rowsData.Length * rowH + 110 + 130);
+            var cardBox = UI.Chunky(cardRT, Palette.Cream, 52, 0, "Box");
+            cardBox.raycastTarget = true;   // taps on the card itself don't close it
+            var t = UI.Text(cardRT, "HOW TO PLAY", 56, Info.Color, TextLook.Plain, "Title");
+            t.rectTransform.TopStrip(80);
+            t.rectTransform.anchoredPosition = new Vector2(0, -36);
+
+            for (int k = 0; k < rowsData.Length; k++)
+            {
+                var row = UI.Rect($"Row{k}", cardRT);
+                row.TopStrip(rowH - 12, 44, 44);
+                row.anchoredPosition = new Vector2(0, -136 - k * rowH);
+                var disc = UI.Rect("Icon", row);
+                disc.anchorMin = disc.anchorMax = new Vector2(0, 0.5f);
+                disc.pivot = new Vector2(0, 0.5f);
+                disc.sizeDelta = new Vector2(96, 96);
+                var paint = rowsData[k].Icon;
+                UI.Shape(disc, (p, r) =>
+                {
+                    p.Circle(r.center, r.width * 0.5f, Palette.Paper);
+                    paint?.Invoke(p, new Rect(r.x + r.width * 0.12f, r.y + r.height * 0.12f, r.width * 0.76f, r.height * 0.76f));
+                }, "Disc");
+                var line = UI.Text(row, rowsData[k].Text, 34, Palette.Ink, TextLook.Plain, "Text");
+                line.alignment = TextAlignmentOptions.Left;
+                line.textWrappingMode = TextWrappingModes.Normal;
+                line.rectTransform.Stretch(122, 0, 0, 0);
+                line.enableAutoSizing = true;
+                line.fontSizeMin = 24;
+                line.fontSizeMax = 34;
+            }
+
+            var foot = UI.Text(cardRT, Info.HelpFooter ?? "Hold the phone flat between you!", 28, Palette.Muted, TextLook.Plain, "Footer");
+            foot.textWrappingMode = TextWrappingModes.Normal;
+            foot.rectTransform.anchorMin = new Vector2(0, 0);
+            foot.rectTransform.anchorMax = new Vector2(1, 0);
+            foot.rectTransform.pivot = new Vector2(0.5f, 0);
+            foot.rectTransform.sizeDelta = new Vector2(-88, 90);
+            foot.rectTransform.anchoredPosition = new Vector2(0, 138);
+
+            var gotRT = UI.Rect("GotIt", cardRT);
+            gotRT.anchorMin = gotRT.anchorMax = new Vector2(1, 0);
+            gotRT.pivot = new Vector2(1, 0);
+            gotRT.sizeDelta = new Vector2(230, 96);
+            gotRT.anchoredPosition = new Vector2(-36, 34);
+            var got = UI.Button(gotRT, "GOT IT", Palette.Ink, 40, 48, 6, "Button");
+            got.Clicked += () => Destroy(over.gameObject);
+
             cardRT.localScale = Vector3.one * 0.6f;
             StartCoroutine(Ease.Tween(0.3f, k => { if (cardRT) cardRT.localScale = Vector3.one * Mathf.LerpUnclamped(0.6f, 1f, k); }, Ease.OutBack));
         }
@@ -221,10 +330,10 @@ namespace PlayMates
         /// <summary>A slow "press me" pulse on the PLAY button.</summary>
         IEnumerator Breathe(RectTransform rt)
         {
-            yield return new WaitForSecondsRealtime(0.8f);
+            yield return new WaitForSecondsRealtime(3f);
             while (rt != null)
             {
-                Spring.Pop(rt, 1.6f);
+                Spring.Pop(rt, 1.2f);
                 yield return new WaitForSecondsRealtime(1.6f);
             }
         }
