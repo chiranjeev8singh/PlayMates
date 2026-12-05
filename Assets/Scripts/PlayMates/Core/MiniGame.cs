@@ -40,6 +40,10 @@ namespace PlayMates
         public ZoneHeader[] Huds { get; protected set; }
         /// <summary>The score that wins outright ("First to 20"), or 0 when the clock decides.</summary>
         public virtual int ScoreTarget => 0;
+        /// <summary>Solo best is the fastest time to <see cref="ScoreTarget"/> rather than the highest score.</summary>
+        public virtual bool BestIsTime => false;
+        /// <summary>How long the round took, in seconds, or -1 if the game doesn't track it.</summary>
+        public virtual float RoundSeconds => -1;
         /// <summary>The scores the round finished with.</summary>
         public int[] FinalScores { get; private set; }
         /// <summary>The round ended because somebody reached <see cref="ScoreTarget"/> (not the clock).</summary>

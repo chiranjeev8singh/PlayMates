@@ -273,10 +273,13 @@ namespace PlayMates
             Sfx.Play(Sfx.Id.Whoosh);
             yield return Ease.Tween(0.45f, k => { radius = reach * k + 4; wipeG.Redraw(); }, Ease.InCubic);
 
+            // Read what the results need from the game before it goes.
+            bool raceBest = game != null && game.BestIsTime;
+            float raceSeconds = raceBest && game.ReachedTarget ? game.RoundSeconds : -1f;
             if (game != null) Destroy(game.gameObject);
             if (Game == game) Game = null;
             fx.Clear();
-            results = BuildResults(scores, winner);
+            results = BuildResults(scores, winner, raceBest, raceSeconds);
             wipe.SetAsLastSibling();
             yield return Ease.Tween(0.25f, k => wipeG.color = new Color(1, 1, 1, 1 - k), Ease.Linear);
             Destroy(wipe.gameObject);
@@ -291,7 +294,9 @@ namespace PlayMates
             return n1 * (x -= 2.625f / d1) * x + 0.984375f;
         }
 
-        RectTransform BuildResults(int[] scores, int winner)
+        /// <param name="raceBest">Solo best is the fastest time to the target (Whack-a-Mole).</param>
+        /// <param name="raceSeconds">This round's time to the target, or -1 if it ran out of time.</param>
+        RectTransform BuildResults(int[] scores, int winner, bool raceBest = false, float raceSeconds = -1f)
         {
             int n = scores.Length;
             var app = AppRoot.Instance;
@@ -306,7 +311,23 @@ namespace PlayMates
 
             bool newBest = false;
             int bestEver = 0;
-            if (n == 1)
+            string bestLine = null;
+            if (n == 1 && raceBest)
+            {
+                // A race to the target: the best is the fastest time, and only a finished race counts.
+                string key = $"pm.besttime.{Info.Id}";
+                float best = PlayerPrefs.GetFloat(key, -1f);
+                float time = raceSeconds;
+                if (time > 0 && (best < 0 || time < best))
+                {
+                    newBest = best >= 0;
+                    best = time;
+                    PlayerPrefs.SetFloat(key, best);
+                }
+                string bestText = best > 0 ? $"Best {best:0.0}s" : "Best --";
+                bestLine = time > 0 ? $"Time {time:0.0}s  ·  {bestText}" : $"Out of time  ·  {bestText}";
+            }
+            else if (n == 1)
             {
                 string key = $"pm.best.{Info.Id}";
                 bestEver = PlayerPrefs.GetInt(key, int.MinValue);
@@ -444,10 +465,10 @@ namespace PlayMates
                 var big = UI.Text(rows, "0", 150, heroColor, TextLook.Outline, "Score");
                 big.rectTransform.Stretch(0, 60, 0, 0);
                 countUps[0] = (big, scores[0]);
-                var bestL = UI.Text(rows, $"Best: {bestEver}", 40, Palette.Ink, TextLook.Plain, "Best");
+                var bestL = UI.Text(rows, bestLine ?? $"Best: {bestEver}", 40, Palette.Ink, TextLook.Plain, "Best");
                 bestL.rectTransform.anchorMin = bestL.rectTransform.anchorMax = new Vector2(0.5f, 0);
                 bestL.rectTransform.pivot = new Vector2(0.5f, 0);
-                bestL.rectTransform.sizeDelta = new Vector2(400, 60);
+                bestL.rectTransform.sizeDelta = new Vector2(560, 60);
                 bestL.rectTransform.anchoredPosition = Vector2.zero;
             }
             else

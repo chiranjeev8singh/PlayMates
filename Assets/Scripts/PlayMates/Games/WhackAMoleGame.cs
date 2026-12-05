@@ -8,8 +8,10 @@ namespace PlayMates
     ///
     /// Every board gets the *same* pop-up sequence, so in multiplayer the fastest hands win,
     /// not the luckiest board. Moles wear a hard hat in one player's colour:
-    /// your colour +1 · anyone else's −1 · golden mole +3 · bomb −2.
+    /// your colour +1 · anyone else's −1 · grey decoy hat (solo) −2 · golden mole +3 · bomb −2.
+    /// Hat colours come out of a shuffled bag, so every seat gets the same number of its own moles.
     /// First to <see cref="Target"/> wins; if the 60 s run out, the highest score wins.
+    /// Solo is a race: the best is the fastest time to <see cref="Target"/>.
     /// </summary>
     public class WhackAMoleGame : MiniGame
     {
@@ -30,6 +32,11 @@ namespace PlayMates
         bool shownHurry;
         Color[][] missCols, wrongCols;              // per player, built once (Burst keeps no reference)
         readonly List<int> freeSlots = new List<int>(9);
+        readonly List<int> ownerBag = new List<int>(20);
+        float finishSeconds = -1;
+
+        public override bool BestIsTime => true;
+        public override float RoundSeconds => finishSeconds;
 
         /// <summary>A tap just outside every hole still whacks the nearest whackable mole within this
         /// distance (in hole sizes). The gaps between holes are ~0.22 hole widths across and ~0.3 hole
@@ -49,7 +56,7 @@ namespace PlayMates
         {
             Icons.Critter.Golden => 3,
             Icons.Critter.Bomb => -2,
-            _ => team == player ? 1 : -1,
+            _ => team == player ? 1 : team == -2 ? -2 : -1,   // grey decoys (solo) cost 2, so tapping everything doesn't pay
         };
 
         float Speed => Difficulty switch { 0 => 1.35f, 2 => 0.75f, _ => 1f };   // time-on-screen multiplier
@@ -144,7 +151,40 @@ namespace PlayMates
             Spawn(progress);
             RefreshLabels();
 
-            if (TicksLeft <= 0 || AnyAtTarget()) Finish(Scores);
+            if (TicksLeft <= 0 || AnyAtTarget()) End();
+        }
+
+        /// <summary>Ends the round, noting how long it took (scaled time, so a pause doesn't count).</summary>
+        void End()
+        {
+            if (Done) return;
+            finishSeconds = (PlayTicks - TicksLeft) * TickLength + acc;
+            Finish(Scores);
+        }
+
+        /// <summary>Whose hat the next mole wears. A shuffled bag, so over a round every seat is dealt the
+        /// same number of its own moles (the old independent roll made the winner mostly a matter of luck).
+        /// Each seat goes in three times per bag so the order stays hard to predict in 2P.
+        /// Solo: 13 of your colour and 7 grey decoys in every 20.</summary>
+        int NextOwner()
+        {
+            if (ownerBag.Count == 0)
+            {
+                if (PlayerCount > 1)
+                    for (int c = 0; c < 3; c++)
+                        for (int s = 0; s < PlayerCount; s++) ownerBag.Add(s);
+                else
+                    for (int k = 0; k < 20; k++) ownerBag.Add(k < 13 ? 0 : -2);
+                for (int k = ownerBag.Count - 1; k > 0; k--)
+                {
+                    int j = Random.Range(0, k + 1);
+                    (ownerBag[k], ownerBag[j]) = (ownerBag[j], ownerBag[k]);
+                }
+            }
+            int last = ownerBag.Count - 1;
+            int owner = ownerBag[last];
+            ownerBag.RemoveAt(last);
+            return owner;
         }
 
         bool AnyAtTarget()
@@ -188,8 +228,8 @@ namespace PlayMates
             var kind = roll < 0.06f ? Icons.Critter.Golden : roll < 0.06f + bombs ? Icons.Critter.Bomb : Icons.Critter.Mole;
             int baseTtl = (int)((18 - 8 * progress) * Speed);   // 1.8s → 1.0s on screen (normal)
             int ttl = kind == Icons.Critter.Golden ? baseTtl * 2 / 3 : baseTtl + Random.Range(-2, 3);
-            // Whose mole: any player's colour; alone, your colour or a grey decoy.
-            int team = PlayerCount > 1 ? Random.Range(0, PlayerCount) : (Random.value < 0.65f ? 0 : -2);
+            // Whose mole: any player's colour; alone, your colour or a grey decoy. Only moles draw from the bag.
+            int team = kind == Icons.Critter.Mole ? NextOwner() : -1;
 
             // Golden needs a floor of its own: late on Hard it would get 4 ticks, of which the 0.26 s rise
             // eats most, leaving ~0.15 s fully up. 6 ticks only lifts Hard's late game (Normal ends at 6).
@@ -271,7 +311,7 @@ namespace PlayMates
                     Haptics.Play(Haptics.Kind.Light);
                     Burst(player, at, 8, wrongCols[player], UIParticles.Kind.Circle, 380, 16, 0.4f);
                     Shake(player, 10f);
-                    Fx.FloatText(this, zone, local, "-1", Palette.Bad, Compact ? 50 : 62, 55f);
+                    Fx.FloatText(this, zone, local, pts.ToString(), Palette.Bad, Compact ? 50 : 62, 55f);
                     break;
                 default:
                     Sfx.Play(Sfx.Id.Whack, 1f, 1f + 0.04f * Mathf.Min(Scores[player], 10));
@@ -285,7 +325,7 @@ namespace PlayMates
 
             // First to the target wins on the tap that gets there, not at the next 0.1 s tick
             // (where a second player could still catch up or overtake inside the same tick).
-            if (Scores[player] >= Target) Finish(Scores);
+            if (Scores[player] >= Target) End();
         }
     }
 }
