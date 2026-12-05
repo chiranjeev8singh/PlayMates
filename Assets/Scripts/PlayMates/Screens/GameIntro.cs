@@ -173,7 +173,7 @@ namespace PlayMates
                 slider.Build(Difficulty, LevelColor);
                 slider.Changed += level => SetDifficulty(level);
 
-                var hint = UI.Text(safeBottom, "Slide to pick how hard", 30, Palette.Muted, TextLook.Plain, "Hint");
+                hint = UI.Text(safeBottom, HintText, 30, Palette.Muted, TextLook.Plain, "Hint");
                 var hRT = hint.rectTransform;
                 hRT.anchorMin = new Vector2(0, 1);
                 hRT.anchorMax = new Vector2(1, 1);
@@ -273,7 +273,24 @@ namespace PlayMates
         /// <summary>How-to-play card over a dimmed screen: three picture rows and GOT IT.
         /// Tapping outside the card also closes it.</summary>
         /// <summary>A tappable seat chip: "● P1 ▾", or "● P1 KID" / "● P1 PRO". Each tap cycles the level
-        /// and floats a one-line explanation under the strip.</summary>
+        /// and shows a one-line explanation in the hint line under the slider.</summary>
+        const string HintText = "Slide to pick how hard";
+        TMP_Text hint;
+        int hintTicket;
+
+        /// <summary>Shows a level explanation in the hint line under the slider, then puts the hint back.</summary>
+        System.Collections.IEnumerator ExplainInHint(string text, Color c)
+        {
+            int t = ++hintTicket;
+            hint.text = text;
+            hint.color = c;
+            Spring.Pop(hint.rectTransform, 3f);
+            yield return new WaitForSeconds(2.4f);
+            if (t != hintTicket || hint == null) yield break;
+            hint.text = HintText;
+            hint.color = Palette.Muted;
+        }
+
         void BuildSeatChip(RectTransform seat, int i, RectTransform explainParent)
         {
             var dc = PlayerStyle.Color(i);
@@ -305,6 +322,11 @@ namespace PlayMates
                 Show(level);
                 Spring.Pop(holder, 5f);
                 Haptics.Play(Haptics.Kind.Light);
+                if (hint != null)
+                {
+                    StartCoroutine(ExplainInHint($"{PlayerStyle.Name(i)} {SeatLevels.Explain(level)}", Palette.Ink));
+                    return;
+                }
                 var at = (Vector2)explainParent.InverseTransformPoint(seat.position) + new Vector2(0, -58);
                 at.x = 0;
                 Fx.FloatText(this, explainParent, at, $"{PlayerStyle.Name(i)} {SeatLevels.Explain(level)}", Palette.Ink, 28, 0f, 1.8f);
