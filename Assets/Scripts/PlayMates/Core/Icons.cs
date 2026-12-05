@@ -6,7 +6,7 @@ namespace PlayMates
     /// <summary>Vector drawings in the house style: flat shapes, no outlines (see Palette.LineScale).</summary>
     public static class Icons
     {
-        public enum Critter { Mole, Golden, Bomb, Steel, Visitor }
+        public enum Critter { Mole, Golden, Bomb, Steel, Visitor, Mischief }
         public enum Mood { Happy, Wow, Sad, Cool, Fierce }
 
         static Color Ink => Palette.Ink;
@@ -71,6 +71,10 @@ namespace PlayMates
             foreach (float sx in Sides)
                 p.Ellipse(c + new Vector2(sx * r * 0.62f, -r * 0.2f), r * 0.16f, r * 0.1f, Palette.A(Palette.Nose, 0.7f));
 
+            // Mischief mole: a bandit's mask across the eyes.
+            if (kind == Critter.Mischief)
+                p.RoundedRect(new Rect(c.x - r * 0.86f, c.y + r * 0.02f, r * 1.72f, r * 0.38f), r * 0.19f, Palette.Hex(0x3A2F5C));
+
             // Eyes.
             foreach (float sx in Sides)
             {
@@ -110,7 +114,8 @@ namespace PlayMates
             {
                 Crown(p, c + new Vector2(0, r * 0.86f), r * 0.95f, o);
             }
-            if (kind == Critter.Steel) SteelHelmet(p, c, r, dents);
+            if (kind == Critter.Mischief) Bomb(p, c + new Vector2(r * 0.05f, r * 1.05f), r * 0.5f, o * 0.8f, false, 0f);   // carrying a bomb to send
+            else if (kind == Critter.Steel) SteelHelmet(p, c, r, dents);
             else if (kind == Critter.Visitor) VisitorHat(p, c, r);
             else if (team.HasValue && !golden) HardHat(p, c, r, team.Value);
         }

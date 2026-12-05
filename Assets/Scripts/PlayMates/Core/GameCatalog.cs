@@ -52,6 +52,7 @@ namespace PlayMates
                     new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Bomb, null), "Bomb: -2. Don't touch!"),
                     new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Steel, null), "Steel helmet: bop it twice for +2"),
                     new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Visitor, null), "White visitor hat (2+ players): -2"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Mischief, null), "Masked mole: +1, and first to bop it sends a bomb to the leader!"),
                 },
                 HelpFooter = "Hold the phone flat between you. First to 20 wins!" },
             new GameInfo { Id = "tap_race", Title = "Tap Race", Subtitle = "Tap tap tap! Fastest fingers win",

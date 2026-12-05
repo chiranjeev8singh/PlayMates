@@ -132,7 +132,7 @@ namespace PlayMates
                 var dc = PlayerStyle.Color(i);
                 if (seatLevels)
                 {
-                    BuildSeatChip(seat, i, safeBottom);
+                    BuildSeatChip(seat, i, safeBottom, players);
                     continue;
                 }
                 var dot = UI.Shape(seat, (p, r) => Glyphs.SeatDot(p, new Vector2(r.xMin + 26, r.center.y), 11, dc), "Dot");
@@ -291,7 +291,7 @@ namespace PlayMates
             hint.color = Palette.Muted;
         }
 
-        void BuildSeatChip(RectTransform seat, int i, RectTransform explainParent)
+        void BuildSeatChip(RectTransform seat, int i, RectTransform explainParent, int players)
         {
             var dc = PlayerStyle.Color(i);
             var holder = UI.Rect("Chip", seat).Stretch(6, 0, 6, 0);
@@ -314,10 +314,10 @@ namespace PlayMates
                 tag.text = SeatLevels.Tag(level);
                 caret.enabled = level == SeatLevels.Normal;   // the caret says "tap me" until a level is picked
             }
-            Show(SeatLevels.Get(i));
+            Show(SeatLevels.Get(i, players));
             btn.Clicked += () =>
             {
-                int level = SeatLevels.Next(SeatLevels.Get(i));
+                int level = SeatLevels.Next(SeatLevels.Get(i, players), players);
                 SeatLevels.Set(i, level);
                 Show(level);
                 Spring.Pop(holder, 5f);

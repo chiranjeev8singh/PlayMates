@@ -83,13 +83,17 @@ namespace PlayMates
     /// </summary>
     public static class SeatLevels
     {
-        public const int Normal = 0, Kid = 1, Pro = 2;
-        public static int Get(int seat) => Mathf.Clamp(PlayerPrefs.GetInt($"pm.seatlevel.{seat}", Normal), 0, 2);
-        public static void Set(int seat, int level) => PlayerPrefs.SetInt($"pm.seatlevel.{seat}", Mathf.Clamp(level, 0, 2));
-        public static int Next(int level) => level == Normal ? Kid : level == Kid ? Pro : Normal;
+        public const int Normal = 0, Kid = 1, Pro = 2, Bot = 3;
+        public static int Get(int seat) => Mathf.Clamp(PlayerPrefs.GetInt($"pm.seatlevel.{seat}", Normal), 0, Bot);
+        /// <summary>The level for a seat in a game of <paramref name="players"/>: a solo seat is never a bot.</summary>
+        public static int Get(int seat, int players) { int l = Get(seat); return players == 1 && l == Bot ? Normal : l; }
+        public static void Set(int seat, int level) => PlayerPrefs.SetInt($"pm.seatlevel.{seat}", Mathf.Clamp(level, 0, Bot));
+        /// <summary>NORMAL → KID → PRO → BOT → NORMAL. BOT is skipped in solo (someone has to play!).</summary>
+        public static int Next(int level, int players) => level == Normal ? Kid : level == Kid ? Pro : level == Pro && players > 1 ? Bot : Normal;
         /// <summary>Short tag for a seat chip ("" for NORMAL).</summary>
-        public static string Tag(int level) => level == Kid ? "KID" : level == Pro ? "PRO" : "";
+        public static string Tag(int level) => level == Kid ? "KID" : level == Pro ? "PRO" : level == Bot ? "BOT" : "";
         public static string Explain(int level) => level == Kid ? "KID: no minus points, slower moles"
-                                                 : level == Pro ? "PRO: faster moles" : "NORMAL";
+                                                 : level == Pro ? "PRO: faster moles"
+                                                 : level == Bot ? "BOT: the phone plays this seat" : "NORMAL";
     }
 }
