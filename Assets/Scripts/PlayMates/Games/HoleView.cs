@@ -11,7 +11,7 @@ namespace PlayMates
     public class HoleView : MonoBehaviour
     {
         const float Rim = 0.3f;          // rim line (hole centre) from the bottom, as a fraction of the rect
-        const float WidthK = 0.86f;      // head radius as a fraction of the hole's half-width: the mole fills the hole
+        const float WidthK = 0.82f;      // head radius as a fraction of the hole's half-width: the mole fills the hole
         const float HeadUp = 1.15f;      // head centre above the rim when fully up, in head radii
         const float HideDepth = 2.8f;    // how far it sinks when hidden, in head radii (crown/spark included)
 
@@ -29,7 +29,7 @@ namespace PlayMates
 
         Color? teamColor;
         RectTransform rt, critterRT;
-        ShapeGraphic critter;
+        ShapeGraphic critter, shade;
 
         // Rise animation: 0 = hidden below the rim, 1 = fully up.
         float rise, from, to, t, dur;
@@ -50,6 +50,18 @@ namespace PlayMates
         }
 
         /// <summary>The hole's oval radii for a rect: wide and shallow, as if seen from above at an angle.</summary>
+        static readonly Vector2 PitK = new Vector2(0.84f, 0.72f);   // opening radii, as a fraction of the ring's
+        Color RingCol => Palette.Darken(Ground, 0.34f);
+        Color PitCol => Palette.Darken(Ground, 0.55f);
+        static Vector2 RimCentre(Rect r) => new Vector2(r.center.x, r.yMin + r.height * Rim);
+        static Vector2 PitCentre(Rect r) => RimCentre(r) + new Vector2(0, Radii(r).y * 0.08f);
+        /// <summary>The hole's rect inside the clip's rect (the clip spans x -0.2..1.2 and y 0..1.6 of the hole).</summary>
+        static Rect HoleRectIn(Rect clip)
+        {
+            float w = clip.width / 1.4f, h = clip.height / 1.6f;
+            return new Rect(clip.xMin + 0.2f * w, clip.yMin, w, h);
+        }
+
         static Vector2 Radii(Rect r)
         {
             float rx = Mathf.Min(r.width * 0.46f, r.height * 0.36f);   // capped so tall moles never cover the row above
@@ -61,39 +73,69 @@ namespace PlayMates
             rt = root;
             UI.Shape(rt, (p, r) =>
             {
-                var c = new Vector2(r.center.x, r.yMin + r.height * Rim);
+                var c = RimCentre(r);
                 var rad = Radii(r);
                 p.Ellipse(c, rad.x * 1.14f, rad.y * 1.3f, Palette.A(Palette.Darken(Ground, 0.25f), 0.22f));   // soft glow
-                p.Ellipse(c, rad.x, rad.y, Palette.Darken(Ground, 0.34f));                                    // ring
-                p.Ellipse(c + new Vector2(0, rad.y * 0.08f), rad.x * 0.84f, rad.y * 0.72f, Palette.Darken(Ground, 0.55f));   // pit
+                p.Ellipse(c, rad.x, rad.y, RingCol);                                                          // ring
+                p.Ellipse(PitCentre(r), rad.x * PitK.x, rad.y * PitK.y, PitCol);                              // pit
             }, "Dirt");
 
-            // Clip region: everything above the rim line.
+            // Mask: everything above the rim line, plus the hole's opening below it. So the mole's body
+            // ends exactly on the front edge of the opening, as if it were standing down inside the hole.
             var clip = UI.Rect("Clip", rt);
-            clip.anchorMin = new Vector2(-0.2f, Rim);
+            clip.anchorMin = new Vector2(-0.2f, 0f);
             clip.anchorMax = new Vector2(1.2f, 1.6f);
             clip.offsetMin = clip.offsetMax = Vector2.zero;
-            UI.ClipChildren(clip);   // stencil mask, so holes in rotated zones still show their critter
+            var maskShape = clip.gameObject.AddComponent<ShapeGraphic>();
+            maskShape.raycastTarget = false;
+            maskShape.Paint = (p, r) =>
+            {
+                var hole = HoleRectIn(r);
+                var c = RimCentre(hole);
+                var rad = Radii(hole);
+                p.Rect(new Rect(r.xMin, c.y, r.width, r.yMax - c.y), Color.white);
+                p.Ellipse(PitCentre(hole), rad.x * PitK.x, rad.y * PitK.y, Color.white);
+            };
+            clip.gameObject.AddComponent<UnityEngine.UI.Mask>().showMaskGraphic = false;
 
-            // The critter's rect equals the hole's rect (expressed in the wider, taller clip's anchors),
-            // then slides vertically.
+            // The critter's rect equals the hole's rect (in the clip's anchors), then slides vertically.
             critterRT = UI.Rect("Critter", clip);
-            critterRT.anchorMin = new Vector2(0.2f / 1.4f, -Rim / (1.6f - Rim));
-            critterRT.anchorMax = new Vector2(1.2f / 1.4f, (1 - Rim) / (1.6f - Rim));
+            critterRT.anchorMin = new Vector2(0.2f / 1.4f, 0f);
+            critterRT.anchorMax = new Vector2(1.2f / 1.4f, 1f / 1.6f);
             critterRT.offsetMin = critterRT.offsetMax = Vector2.zero;
             critterRT.pivot = new Vector2(0.5f, Rim);   // squash from the rim
             critter = critterRT.gameObject.AddComponent<ShapeGraphic>();
             critter.raycastTarget = false;
             critter.Paint = (p, r) =>
-                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * Rim + HeadR(r) * HeadUp), HeadR(r) / 0.27f, Kind, Hit, upTime, -1, teamColor);
+                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * Rim + HeadR(r) * (Kind == Icons.Critter.Bomb ? 0.45f : HeadUp)), HeadR(r) / 0.27f, Kind, Hit, upTime, -1, teamColor);
+            // The critter is itself a mask, so the hole's shadow can fall on it and nowhere else.
+            critterRT.gameObject.AddComponent<UnityEngine.UI.Mask>().showMaskGraphic = true;
 
-            // Front lip of the ring, over the critter's body so it rises out of the hole.
+            // Shadow inside the hole: the part of the body down in the opening fades into the dark.
+            // It stays fixed to the hole while the critter moves, so it is drawn against the current offset.
+            var shadeRT = UI.Rect("Shade", critterRT).Stretch();
+            shadeRT.pivot = new Vector2(0.5f, Rim);   // same local space as the critter
+            shade = shadeRT.gameObject.AddComponent<ShapeGraphic>();
+            shade.raycastTarget = false;
+            shade.Paint = (p, r) =>
+            {
+                float off = critterRT.anchoredPosition.y;
+                var hole = new Rect(r.x, r.y - off, r.width, r.height);
+                var c = RimCentre(hole);
+                var rad = Radii(hole);
+                float x0 = c.x - rad.x * 1.3f, w = rad.x * 2.6f;
+                var dark = Palette.A(PitCol, 0.75f);
+                float yb = c.y - rad.y * 0.35f, yt = c.y + rad.y * 0.75f;
+                p.GradientRect(new Rect(x0, yb - rad.y * 3f, w, rad.y * 3f), dark, dark);   // unfeathered, so it meets the gradient with no seam
+                p.GradientRect(new Rect(x0, yb, w, yt - yb), dark, Palette.A(PitCol, 0f));
+            };
+
+            // Front edge of the opening, over the body so the join is crisp.
             UI.Shape(rt, (p, r) =>
             {
-                var c = new Vector2(r.center.x, r.yMin + r.height * Rim);
                 var rad = Radii(r);
-                var pts = Painter.EllipsePoints(c, rad.x * 0.92f, rad.y * 0.86f, Mathf.PI * 1.02f, Mathf.PI * 1.98f, 32);
-                p.Polyline(pts, rad.y * 0.3f, Palette.Darken(Ground, 0.34f));
+                var pts = Painter.EllipsePoints(PitCentre(r), rad.x * PitK.x, rad.y * PitK.y, Mathf.PI * 1.0f, Mathf.PI * 2.0f, 36);
+                p.Polyline(pts, rad.y * 0.16f, RingCol);
             }, "Lip");
 
             Place();
@@ -141,6 +183,7 @@ namespace PlayMates
             {
                 upTime += Time.deltaTime;
                 critter.Redraw();   // golden sparkles, bomb spark and dizzy stars animate
+                shade.Redraw();     // the shadow stays put while the critter moves
             }
             if (dur > 0)
             {
@@ -173,7 +216,8 @@ namespace PlayMates
         void Place()
         {
             critterRT.anchoredPosition = new Vector2(0, Mathf.LerpUnclamped(-HideDepth * HeadR(rt.rect), 0f, rise));
-            critter.enabled = rise > 0.01f || dur > 0;   // nothing can peek out while hidden
+            critter.enabled = rise > 0.01f || dur > 0;
+            if (shade != null) shade.enabled = critter.enabled;   // never draw the shadow unmasked   // nothing can peek out while hidden
         }
 
         void OnRectTransformDimensionsChange()
