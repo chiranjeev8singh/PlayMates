@@ -174,7 +174,7 @@ namespace PlayMates
             {
                 // Miss: a little puff of dirt.
                 Sfx.Play(Sfx.Id.Miss, 0.7f);
-                Burst(player, hv.Rect, 5, new[] { Palette.DirtLight, Palette.Dirt }, UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
+                Burst(player, hv.Rect, 5, new[] { Palette.Darken(hv.Ground, 0.2f), Palette.Darken(hv.Ground, 0.35f) }, UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
                 return;
             }
             int pts = Points(hv.Kind, hv.Team, player);

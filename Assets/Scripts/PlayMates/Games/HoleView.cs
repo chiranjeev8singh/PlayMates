@@ -11,9 +11,12 @@ namespace PlayMates
     public class HoleView : MonoBehaviour
     {
         const float Rim = 0.3f;          // rim line (hole centre) from the bottom, as a fraction of the rect
-        const float HiddenY = -0.72f;    // deep enough that nothing (bomb spark, crown) peeks out
-        const float HeadY = 0.58f;       // head centre when fully up, fraction of the rect height
-        const float SizeK = 0.74f;       // PaintCritter size factor: head radius = 0.27 * 0.74 = 0.2 of the height
+        const float WidthK = 0.86f;      // head radius as a fraction of the hole's half-width: the mole fills the hole
+        const float HeadUp = 1.15f;      // head centre above the rim when fully up, in head radii
+        const float HideDepth = 2.8f;    // how far it sinks when hidden, in head radii (crown/spark included)
+
+        /// <summary>Head radius for a hole rect: the mole is as wide as the hole's opening.</summary>
+        static float HeadR(Rect r) => Radii(r).x * WidthK;
 
         public Icons.Critter Kind { get; private set; }
         /// <summary>Whose mole it is: a player index, or -1 for none (golden, bombs, decoys).</summary>
@@ -49,7 +52,7 @@ namespace PlayMates
         /// <summary>The hole's oval radii for a rect: wide and shallow, as if seen from above at an angle.</summary>
         static Vector2 Radii(Rect r)
         {
-            float rx = Mathf.Min(r.width * 0.46f, r.height * 0.5f);
+            float rx = Mathf.Min(r.width * 0.46f, r.height * 0.36f);   // capped so tall moles never cover the row above
             return new Vector2(rx, rx * 0.4f);
         }
 
@@ -82,7 +85,7 @@ namespace PlayMates
             critter = critterRT.gameObject.AddComponent<ShapeGraphic>();
             critter.raycastTarget = false;
             critter.Paint = (p, r) =>
-                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * HeadY), r.height * SizeK, Kind, Hit, upTime, -1, teamColor);
+                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * Rim + HeadR(r) * HeadUp), HeadR(r) / 0.27f, Kind, Hit, upTime, -1, teamColor);
 
             // Front lip of the ring, over the critter's body so it rises out of the hole.
             UI.Shape(rt, (p, r) =>
@@ -160,13 +163,16 @@ namespace PlayMates
                 // Idle wobble while up, so moles feel alive.
                 float w = Mathf.Sin(upTime * 9f) * 0.04f;
                 critterRT.localScale = new Vector3(1 + w, 1 - w, 1);
+                // ...and waves side to side, leaning from the rim.
+                critterRT.localEulerAngles = new Vector3(0, 0, Mathf.Sin(upTime * 5f) * 8f);
             }
+            if (!Up || Hit || dur > 0)
+                critterRT.localEulerAngles = new Vector3(0, 0, Mathf.MoveTowardsAngle(critterRT.localEulerAngles.z, 0, 120f * Time.deltaTime));
         }
 
         void Place()
         {
-            float s = rt.rect.height;
-            critterRT.anchoredPosition = new Vector2(0, Mathf.LerpUnclamped(HiddenY, 0f, rise) * s);
+            critterRT.anchoredPosition = new Vector2(0, Mathf.LerpUnclamped(-HideDepth * HeadR(rt.rect), 0f, rise));
             critter.enabled = rise > 0.01f || dur > 0;   // nothing can peek out while hidden
         }
 
