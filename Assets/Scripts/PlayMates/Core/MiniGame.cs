@@ -345,6 +345,13 @@ namespace PlayMates
         int lastScore = int.MinValue;
         bool isLeader, highlighted;
         readonly Color col, pill, ink;
+        readonly RectTransform scoreRT;
+        readonly bool compact;
+        readonly float trackCentre;
+        RectTransform streakChip, goChip;
+        TextMeshProUGUI streakText, goText;
+        ChunkyBox goBox;
+        int shownStreak, shownGo;
 
         /// <summary>Space the corner read-out takes at the bottom of a zone.</summary>
         public static float Height(bool compact) => compact ? 78 : 96;
@@ -357,6 +364,7 @@ namespace PlayMates
             pill = PlayerStyle.Tone(player, 0.1f);
             ink = PlayerStyle.Tone(player, 0.42f);
             float h = compact ? 62 : 76;
+            this.compact = compact;
             Root = UI.Rect("Corner", zone);
             Root.anchorMin = Vector2.zero;
             Root.anchorMax = new Vector2(1, 0);
@@ -369,6 +377,7 @@ namespace PlayMates
             sRT.anchorMin = sRT.anchorMax = new Vector2(0, 0.5f);
             sRT.pivot = new Vector2(0, 0.5f);
             sRT.sizeDelta = new Vector2(scoreW, h);
+            scoreRT = sRT;
             scorePill = UI.Chunky(sRT, pill, 40, 0, "Pill");
             score = UI.Text(sRT, "0", compact ? 50 : 64, ink, TextLook.Plain, "Score");
 
@@ -409,6 +418,7 @@ namespace PlayMates
             trRT.anchorMax = new Vector2(1, 0.5f);
             trRT.offsetMin = new Vector2(scoreW + 14, compact ? -5 : -6);
             trRT.offsetMax = new Vector2(-(timerW + 14), compact ? 5 : 6);
+            trackCentre = (scoreW - timerW) * 0.5f;
             track = trRT.gameObject.AddComponent<HudTrack>();
             track.raycastTarget = false;
             track.Back = Palette.A(PlayerStyle.Tone(player), 0.5f);
@@ -455,6 +465,8 @@ namespace PlayMates
             highlighted = true;
             isLeader = false;
             crown.localScale = Vector3.zero;   // the win moment drops its own, bigger crown
+            if (goChip != null) { Spring.On(goChip).SetRest(Vector3.zero); goChip.localScale = Vector3.zero; }
+            if (streakChip != null) { Spring.On(streakChip).SetRest(Vector3.zero); streakChip.localScale = Vector3.zero; }
             Spring.On(crown).SetRest(Vector3.zero);
             scorePill.SetFill(Palette.Cream);
             score.color = col;
@@ -471,6 +483,73 @@ namespace PlayMates
             Spring.On(crown).SetRest(on ? Vector3.one : Vector3.zero);
             if (on) Spring.Pop(crown, 6f);
             else crown.localScale = Vector3.zero;
+        }
+
+        /// <summary>A small flat pill (cream by default) with one line of seat-colour text; starts hidden.</summary>
+        RectTransform MakeChip(RectTransform parent, string name, float height, float fontSize, out ChunkyBox box, out TextMeshProUGUI text)
+        {
+            var rt = UI.Rect(name, parent);
+            rt.sizeDelta = new Vector2(height * 2, height);
+            box = UI.Chunky(rt, Palette.Cream, height * 0.5f, 0, "Pill");
+            text = UI.Text(rt, "", fontSize, col, TextLook.Plain, "Text");
+            rt.localScale = Vector3.zero;
+            return rt;
+        }
+
+        static void FitChip(RectTransform chip, TextMeshProUGUI text, float pad)
+        {
+            float w = text.GetPreferredValues(text.text).x + pad;
+            chip.sizeDelta = new Vector2(Mathf.Max(w, chip.sizeDelta.y * 1.4f), chip.sizeDelta.y);
+        }
+
+        /// <summary>Correct bops in a row. Shown from 3 as a little "×3" chip on the score pill's corner;
+        /// it pops on every step and drops away when the run breaks.</summary>
+        public void SetStreak(int n)
+        {
+            int show = n >= 3 ? n : 0;
+            if (show == shownStreak) return;
+            shownStreak = show;
+            if (streakChip == null)
+            {
+                streakChip = MakeChip(scoreRT, "Streak", compact ? 30 : 36, compact ? 24 : 28, out _, out streakText);
+                streakChip.anchorMin = streakChip.anchorMax = new Vector2(1, 1);
+                streakChip.anchoredPosition = new Vector2(compact ? -6 : -8, compact ? -2 : -2);
+            }
+            var spring = Spring.On(streakChip);
+            if (show == 0) { spring.SetRest(Vector3.zero); return; }
+            streakText.text = $"×{show}";
+            FitChip(streakChip, streakText, compact ? 18 : 22);
+            // A bigger step at 5 and 10, so a long run feels like it's building.
+            float size = show >= 10 ? 1.2f : show >= 5 ? 1.1f : 1f;
+            spring.SetRest(Vector3.one * size);
+            Spring.Pop(streakChip, show == 5 || show == 10 ? 8f : 4f);
+        }
+
+        /// <summary>Points still needed. From 3 a "3 TO GO" chip sits over the track; at 1 it turns into a
+        /// gold "MATCH POINT!" ribbon. 0 or more than 3 hides it.</summary>
+        public void SetToGo(int left)
+        {
+            int show = left >= 1 && left <= 3 ? left : 0;
+            if (show == shownGo) return;
+            shownGo = show;
+            if (goChip == null)
+            {
+                goChip = MakeChip(Root, "ToGo", compact ? 34 : 42, compact ? 24 : 30, out goBox, out goText);
+                goChip.anchorMin = goChip.anchorMax = new Vector2(0.5f, 1);
+                goChip.pivot = new Vector2(0.5f, 0);
+                // In the narrow 3–4 player zones it rides higher, clear of the crown and the streak chip.
+                goChip.anchoredPosition = new Vector2(trackCentre, compact ? 26 : 8);
+            }
+            var spring = Spring.On(goChip);
+            if (show == 0) { spring.SetRest(Vector3.zero); return; }
+            bool matchPoint = show == 1;
+            goText.text = matchPoint ? "MATCH POINT!" : $"{show} TO GO";
+            goText.color = matchPoint ? Palette.Ink : col;
+            goBox.SetFill(matchPoint ? Palette.Gold : Palette.Cream);
+            FitChip(goChip, goText, compact ? 26 : 34);
+            spring.SetRest(Vector3.one);
+            Spring.Pop(goChip, matchPoint ? 9f : 5f);
+            Sfx.Play(Sfx.Id.Beep, matchPoint ? 0.7f : 0.45f, matchPoint ? 1.5f : 1.25f, 0f);
         }
 
         /// <summary>Kept for the games that call it; the corner read-out has no face to change.</summary>

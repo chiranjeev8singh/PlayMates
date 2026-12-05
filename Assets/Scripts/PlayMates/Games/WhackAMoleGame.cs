@@ -34,6 +34,7 @@ namespace PlayMates
         readonly List<int> freeSlots = new List<int>(9);
         readonly List<int> ownerBag = new List<int>(20);
         float finishSeconds = -1;
+        int[] streaks;
 
         public override bool BestIsTime => true;
         public override float RoundSeconds => finishSeconds;
@@ -66,6 +67,7 @@ namespace PlayMates
             if (Scores == null)
             {
                 Scores = new int[PlayerCount];
+                streaks = new int[PlayerCount];
                 Boards = new HoleView[PlayerCount][];
                 Huds = headers = new ZoneHeader[PlayerCount];
                 missCols = new Color[PlayerCount][];
@@ -115,7 +117,7 @@ namespace PlayMates
         void RefreshLabels()
         {
             int secs = Mathf.CeilToInt(TicksLeft / 10f);
-            bool hurry = Begun && secs <= 5;
+            bool hurry = Begun && secs <= 10;   // the last 10 seconds tick and the timer pill lights up
             // The timer only changes once a second; re-setting it every tick rebuilt its pill mesh 10x/s.
             bool timerChanged = secs != shownSecs || hurry != shownHurry;
             shownSecs = secs;
@@ -124,6 +126,7 @@ namespace PlayMates
             {
                 if (timerChanged) headers[i].SetTimer(secs.ToString(), hurry);
                 headers[i].SetScore(Scores[i]);
+                if (!Done) headers[i].SetToGo(Target - Scores[i]);
             }
             if (hurry && secs != lastSecond && secs > 0) Sfx.Play(Sfx.Id.Tick, 1f, 1.2f, 0f);
             lastSecond = secs;
@@ -143,7 +146,13 @@ namespace PlayMates
         public void Step()
         {
             TicksLeft--;
-            float progress = 1f - (float)TicksLeft / PlayTicks;   // 0 → 1
+            // Ramp (0 → 1): whichever is further along, the clock or the leader's race to the target.
+            // Most rounds end at 20 long before the 60 s clock, so on the clock alone the late-game
+            // speed-up hardly ever showed; tied to the leader too, every round builds to its finish.
+            float clock = 1f - (float)TicksLeft / PlayTicks;
+            int lead = 0;
+            foreach (int s in Scores) lead = Mathf.Max(lead, s);
+            float progress = Mathf.Max(clock, Mathf.Clamp01((float)lead / Target));
 
             foreach (var b in Boards)
                 foreach (var hv in b)
@@ -160,6 +169,12 @@ namespace PlayMates
             if (Done) return;
             finishSeconds = (PlayTicks - TicksLeft) * TickLength + acc;
             Finish(Scores);
+        }
+
+        void SetStreak(int player, int n)
+        {
+            streaks[player] = n;
+            headers[player].SetStreak(n);
         }
 
         /// <summary>Whose hat the next mole wears. A shuffled bag, so over a round every seat is dealt the
@@ -271,6 +286,7 @@ namespace PlayMates
         {
             if (!hv.Whackable)
             {
+                SetStreak(player, 0);
                 // Miss: a little puff of dirt.
                 Sfx.Play(Sfx.Id.Miss, 0.7f);
                 Burst(player, hv.Rect, 5, missCols[player], UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
@@ -278,6 +294,7 @@ namespace PlayMates
             }
             int pts = Points(hv.Kind, hv.Team, player);
             Scores[player] += pts;
+            SetStreak(player, pts > 0 ? streaks[player] + 1 : 0);
             hv.Whack();
             headers[player].SetScore(Scores[player]);
             var at = hv.CritterRect;
