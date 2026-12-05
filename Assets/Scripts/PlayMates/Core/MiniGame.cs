@@ -46,6 +46,10 @@ namespace PlayMates
         public virtual float RoundSeconds => -1;
         /// <summary>Appended to the solo best-time key, so a KID or PRO run keeps its own best.</summary>
         public virtual string BestKeySuffix => "";
+        /// <summary>One short line of round stats for a seat on the results ("92% · best ×7"), or null.</summary>
+        public virtual string RoundStatLine(int seat) => null;
+        /// <summary>Fun end-of-round awards, each to a different seat where possible ("ON FIRE"), or null.</summary>
+        public virtual (int seat, string title)[] RoundAwards => null;
         /// <summary>The scores the round finished with.</summary>
         public int[] FinalScores { get; private set; }
         /// <summary>The round ended because somebody reached <see cref="ScoreTarget"/> (not the clock).</summary>

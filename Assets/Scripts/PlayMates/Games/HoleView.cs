@@ -23,6 +23,8 @@ namespace PlayMates
         public int Team { get; private set; } = -1;
         public bool Up { get; private set; }     // visible above the rim, and whackable
         public bool Hit { get; private set; }
+        /// <summary>Bops a steel helmet has taken without going down (it needs two).</summary>
+        public int Dents { get; private set; }
         public int Ttl;                          // ticks until it ducks back down
         /// <summary>The ground colour the hole is dug into (the player's zone colour).</summary>
         public Color Ground = Palette.Grass;
@@ -51,7 +53,7 @@ namespace PlayMates
 
         /// <summary>The critter's picture changes over time (golden sparkles, bomb spark, dizzy stars),
         /// so its mesh has to be rebuilt every frame. A plain mole only moves, which needs no rebuild.</summary>
-        bool AnimatedPicture => Hit || Kind != Icons.Critter.Mole;
+        bool AnimatedPicture => Hit || Kind == Icons.Critter.Golden || Kind == Icons.Critter.Bomb;
 
         /// <summary>The critter, for aiming effects.</summary>
         public RectTransform CritterRect => critterRT;
@@ -123,7 +125,7 @@ namespace PlayMates
             critter = critterRT.gameObject.AddComponent<ShapeGraphic>();
             critter.raycastTarget = false;
             critter.Paint = (p, r) =>
-                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * Rim + HeadR(r) * (Kind == Icons.Critter.Bomb ? 0.45f : HeadUp)), HeadR(r) / 0.27f, Kind, Hit, upTime, -1, teamColor);
+                Icons.PaintCritter(p, new Vector2(r.center.x, r.yMin + r.height * Rim + HeadR(r) * (Kind == Icons.Critter.Bomb ? 0.45f : HeadUp)), HeadR(r) / 0.27f, Kind, Hit, upTime, -1, teamColor, Dents);
             // The critter is itself a mask, so the hole's shadow can fall on it and nowhere else.
             critterRT.gameObject.AddComponent<UnityEngine.UI.Mask>().showMaskGraphic = true;
 
@@ -165,6 +167,7 @@ namespace PlayMates
             teamColor = Team >= 0 ? PlayerStyle.Color(Team) : Team == -2 ? Palette.Hex(0x9AA3B8) : (Color?)null;
             Up = true;
             Hit = false;
+            Dents = 0;
             Ttl = ticks;
             upTime = 0;
             critterRT.localScale = Vector3.one;
@@ -173,10 +176,20 @@ namespace PlayMates
             Animate(1, 0.26f, true);
         }
 
-        public void Duck()
+        public void Duck(float seconds = 0.18f)
         {
             Up = false;
-            Animate(0, 0.18f, false);
+            Animate(0, seconds, false);
+        }
+
+        /// <summary>A bop on a steel helmet that doesn't knock it down yet: it cracks, the mole flinches,
+        /// and it stays up a little longer so there's time for the second bop.</summary>
+        public void Dent()
+        {
+            Dents++;
+            Ttl = Mathf.Max(Ttl, 6);
+            critter.Redraw();
+            squashT = 0.08f;   // a smaller flinch than a knock-out
         }
 
         public void Whack()

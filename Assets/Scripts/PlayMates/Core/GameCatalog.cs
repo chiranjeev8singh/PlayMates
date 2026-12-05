@@ -42,7 +42,7 @@ namespace PlayMates
         public static readonly IReadOnlyList<GameInfo> All = new List<GameInfo>
         {
             new GameInfo { Id = "whack", Title = "Whack-a-Mole", Subtitle = "Bop the moles in your colour!",
-                Rules = "Only bop moles wearing your colour! Other hats cost points. Gold is +3, bombs are -2. First to 20 wins!",
+                Rules = "Only bop moles wearing your colour! Other hats cost points. Gold is +3, bombs are -2. Bop steel helmets twice! First to 20 wins!",
                 Color = Palette.Grass, GameType = typeof(WhackAMoleGame), PaintIcon = Icons.MoleCard, Chip = "FIRST TO 20", HasSeatLevels = true,
                 Help = new[]
                 {
@@ -50,6 +50,8 @@ namespace PlayMates
                     new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Mole, PlayerStyle.Color(1)), "Any other hat: -1 (grey hats: -2)"),
                     new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Golden, null), "Gold mole: +3"),
                     new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Bomb, null), "Bomb: -2. Don't touch!"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Steel, null), "Steel helmet: bop it twice for +2"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Visitor, null), "White visitor hat (2+ players): -2"),
                 },
                 HelpFooter = "Hold the phone flat between you. First to 20 wins!" },
             new GameInfo { Id = "tap_race", Title = "Tap Race", Subtitle = "Tap tap tap! Fastest fingers win",

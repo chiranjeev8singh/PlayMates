@@ -6,7 +6,7 @@ namespace PlayMates
     /// <summary>Vector drawings in the house style: flat shapes, no outlines (see Palette.LineScale).</summary>
     public static class Icons
     {
-        public enum Critter { Mole, Golden, Bomb }
+        public enum Critter { Mole, Golden, Bomb, Steel, Visitor }
         public enum Mood { Happy, Wow, Sad, Cool, Fierce }
 
         static Color Ink => Palette.Ink;
@@ -29,7 +29,8 @@ namespace PlayMates
         /// <summary>Draws a critter whose head is centred on <paramref name="c"/> for a hole of height
         /// <paramref name="s"/>. The body continues downward, so clip it at the rim.</summary>
         /// <paramref name="team"/>: colour of the hard hat (whose mole it is); null draws no hat.
-        public static void PaintCritter(Painter p, Vector2 c, float s, Critter kind, bool hit, float time = 0, float bodyDepth = -1, Color? team = null)
+        /// <paramref name="dents"/>: how many times a steel helmet has been bopped (it cracks).
+        public static void PaintCritter(Painter p, Vector2 c, float s, Critter kind, bool hit, float time = 0, float bodyDepth = -1, Color? team = null, int dents = 0)
         {
             float r = s * 0.27f;
             float bd = bodyDepth < 0 ? s : bodyDepth;   // how far the body extends below the head centre
@@ -109,7 +110,9 @@ namespace PlayMates
             {
                 Crown(p, c + new Vector2(0, r * 0.86f), r * 0.95f, o);
             }
-            if (team.HasValue && !golden) HardHat(p, c, r, team.Value);
+            if (kind == Critter.Steel) SteelHelmet(p, c, r, dents);
+            else if (kind == Critter.Visitor) VisitorHat(p, c, r);
+            else if (team.HasValue && !golden) HardHat(p, c, r, team.Value);
         }
 
         /// <summary>
@@ -134,6 +137,49 @@ namespace PlayMates
             p.Ellipse(baseC + new Vector2(-r * 0.45f, r * 0.42f), r * 0.16f, r * 0.09f, new Color(1, 1, 1, 0.45f));
             // Brim.
             p.RoundedRect(new Rect(c.x - r * 1.12f, baseC.y - r * 0.12f, r * 2.24f, r * 0.22f), r * 0.11f, Palette.Darken(col, 0.3f));
+        }
+
+        static readonly Color SteelCol = Palette.Hex(0x56617A);
+        static readonly Color VisitorCol = Palette.Hex(0xFFFFFF);
+        static readonly Color HiVis = Palette.Hex(0xFF8A1E);
+
+        /// <summary>A dark steel helmet with rivets: takes two bops. Once bopped it shows a bright crack.</summary>
+        static void SteelHelmet(Painter p, Vector2 c, float r, int dents)
+        {
+            var baseC = c + new Vector2(0, r * 0.4f);
+            var dome = domeBuf;
+            Painter.EllipsePoints(dome, baseC, r * 1.0f, r * 0.8f, 0, Mathf.PI, 22);
+            p.Polygon(dome, SteelCol, baseC + new Vector2(0, r * 0.3f));
+            // A broad shine and a row of rivets.
+            p.Ellipse(baseC + new Vector2(-r * 0.42f, r * 0.46f), r * 0.24f, r * 0.12f, new Color(1, 1, 1, 0.55f));
+            for (int k = -2; k <= 2; k++)
+                p.Circle(baseC + new Vector2(k * r * 0.36f, r * 0.14f + (Mathf.Abs(k) == 2 ? -r * 0.02f : 0)), r * 0.07f, Palette.Hex(0xC9D1DE));
+            // Brim.
+            p.RoundedRect(new Rect(c.x - r * 1.14f, baseC.y - r * 0.14f, r * 2.28f, r * 0.24f), r * 0.12f, Palette.Darken(SteelCol, 0.3f));
+            if (dents > 0)
+            {
+                // A zig-zag crack across the dome.
+                var a = baseC + new Vector2(-r * 0.15f, r * 0.78f);
+                var b = baseC + new Vector2(r * 0.08f, r * 0.52f);
+                var d = baseC + new Vector2(-r * 0.1f, r * 0.34f);
+                var e = baseC + new Vector2(r * 0.2f, r * 0.12f);
+                float w = r * 0.1f;
+                p.Line(a, b, w, Palette.Cream); p.Line(b, d, w, Palette.Cream); p.Line(d, e, w, Palette.Cream);
+            }
+        }
+
+        /// <summary>A white visitor's hat with a hi-vis band: a guest, not anyone's mole. Leave it alone!</summary>
+        static void VisitorHat(Painter p, Vector2 c, float r)
+        {
+            var baseC = c + new Vector2(0, r * 0.4f);
+            var dome = domeBuf;
+            Painter.EllipsePoints(dome, baseC, r * 0.95f, r * 0.72f, 0, Mathf.PI, 22);
+            p.Polygon(dome, VisitorCol, baseC + new Vector2(0, r * 0.3f));
+            // Hi-vis band across the dome, and a reflective white stripe through it.
+            p.Rect(new Rect(c.x - r * 0.9f, baseC.y + r * 0.1f, r * 1.8f, r * 0.26f), HiVis);
+            p.Rect(new Rect(c.x - r * 0.88f, baseC.y + r * 0.19f, r * 1.76f, r * 0.07f), Palette.Hex(0xFFE7C2));
+            // Brim.
+            p.RoundedRect(new Rect(c.x - r * 1.12f, baseC.y - r * 0.12f, r * 2.24f, r * 0.22f), r * 0.11f, Palette.Hex(0xDCE1EA));
         }
 
         static void Bomb(Painter p, Vector2 c, float r, float o, bool hit, float time)

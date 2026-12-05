@@ -11,7 +11,7 @@ namespace PlayMates
     /// </summary>
     public static class Sfx
     {
-        public enum Id { Click, Pop, Whack, Golden, Boom, Beep, Go, Win, Correct, Wrong, Tap, Whoosh, Miss, Tick, Fuse }
+        public enum Id { Click, Pop, Whack, Golden, Boom, Beep, Go, Win, Correct, Wrong, Tap, Whoosh, Miss, Tick, Fuse, Clank }
 
         const int Rate = 44100;
         const float SfxGain = 0.8f, MusicGain = 0.32f;
@@ -69,6 +69,7 @@ namespace PlayMates
             clips[Id.Miss] = Make("miss", 0.1f, (t, i) => Noise() * Env(t, 0.002f, 0.08f) * 0.18f);
             // A short crackly hiss: a lit fuse, so a bomb popping up is heard as well as seen.
             clips[Id.Fuse] = Make("fuse", 0.32f, (t, i) => Noise() * (0.55f + 0.45f * Square(41 * t, 0.35f)) * Env(t, 0.01f, 0.3f) * 0.2f);
+            clips[Id.Clank] = Make("clank", 0.22f, (t, i) => (Sine(1180 * t) + 0.6f * Sine(1730 * t) + 0.4f * Sine(2650 * t)) * Env(t, 0.001f, 0.2f) * 0.22f);
             clips[Id.Tick] = Make("tick", 0.05f, (t, i) => Sine(2400 * t) * Env(t, 0.001f, 0.04f) * 0.35f);
 
             music.clip = MakeMusic();

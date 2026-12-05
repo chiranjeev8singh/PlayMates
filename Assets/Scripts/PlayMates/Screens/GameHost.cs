@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
@@ -277,10 +278,13 @@ namespace PlayMates
             bool raceBest = game != null && game.BestIsTime;
             float raceSeconds = raceBest && game.ReachedTarget ? game.RoundSeconds : -1f;
             string bestSuffix = game != null ? game.BestKeySuffix : "";
+            var statLines = new string[scores.Length];
+            for (int i = 0; i < scores.Length; i++) statLines[i] = game != null ? game.RoundStatLine(i) : null;
+            var awards = game != null ? game.RoundAwards : null;
             if (game != null) Destroy(game.gameObject);
             if (Game == game) Game = null;
             fx.Clear();
-            results = BuildResults(scores, winner, raceBest, raceSeconds, bestSuffix);
+            results = BuildResults(scores, winner, raceBest, raceSeconds, bestSuffix, statLines, awards);
             wipe.SetAsLastSibling();
             yield return Ease.Tween(0.25f, k => wipeG.color = new Color(1, 1, 1, 1 - k), Ease.Linear);
             Destroy(wipe.gameObject);
@@ -297,8 +301,10 @@ namespace PlayMates
 
         /// <param name="raceBest">Solo best is the fastest time to the target (Whack-a-Mole).</param>
         /// <param name="raceSeconds">This round's time to the target, or -1 if it ran out of time.</param>
-        RectTransform BuildResults(int[] scores, int winner, bool raceBest = false, float raceSeconds = -1f, string bestSuffix = "")
+        RectTransform BuildResults(int[] scores, int winner, bool raceBest = false, float raceSeconds = -1f, string bestSuffix = "",
+            string[] statLines = null, (int seat, string title)[] awards = null)
         {
+            string StatOf(int i) => statLines != null && i < statLines.Length ? statLines[i] : null;
             int n = scores.Length;
             var app = AppRoot.Instance;
             bool multi = n > 1;
@@ -454,7 +460,8 @@ namespace PlayMates
             panelRT.anchorMax = new Vector2(1, 1);
             panelRT.pivot = new Vector2(0.5f, 1);
             float rowH = n >= 3 ? 86 : 100;
-            float panelH = n == 1 ? 250 : n * rowH + 48;
+            bool soloStats = n == 1 && StatOf(0) != null;
+            float panelH = n == 1 ? (soloStats ? 290 : 250) : n * rowH + 48;
             panelRT.sizeDelta = new Vector2(0, panelH);
             panelRT.anchoredPosition = new Vector2(0, y);
             UI.Chunky(panelRT, Palette.Cream, 40, 14, "Box");
@@ -464,7 +471,15 @@ namespace PlayMates
             if (n == 1)
             {
                 var big = UI.Text(rows, "0", 150, heroColor, TextLook.Outline, "Score");
-                big.rectTransform.Stretch(0, 60, 0, 0);
+                big.rectTransform.Stretch(0, soloStats ? 100 : 60, 0, 0);
+                if (soloStats)
+                {
+                    var st = UI.Text(rows, StatOf(0), 30, Palette.Muted, TextLook.Plain, "Stats");
+                    st.rectTransform.anchorMin = st.rectTransform.anchorMax = new Vector2(0.5f, 0);
+                    st.rectTransform.pivot = new Vector2(0.5f, 0);
+                    st.rectTransform.sizeDelta = new Vector2(600, 44);
+                    st.rectTransform.anchoredPosition = new Vector2(0, 54);
+                }
                 countUps[0] = (big, scores[0]);
                 var bestL = UI.Text(rows, bestLine ?? $"Best: {bestEver}", 40, Palette.Ink, TextLook.Plain, "Best");
                 bestL.rectTransform.anchorMin = bestL.rectTransform.anchorMax = new Vector2(0.5f, 0);
@@ -507,7 +522,23 @@ namespace PlayMates
 
                     var name = UI.Text(row, PlayerStyle.Name(i), 46, PlayerStyle.Color(i), TextLook.Outline, "Name");
                     name.alignment = TextAlignmentOptions.Left;
-                    name.rectTransform.Stretch(180, 0, 0, 0);
+                    string stat = StatOf(i);
+                    if (stat == null) name.rectTransform.Stretch(180, 0, 0, 0);
+                    else
+                    {
+                        // Name on top, one short line of round stats under it.
+                        float statH = n >= 3 ? 28 : 32;
+                        name.rectTransform.Stretch(180, 2, 0, 0);
+                        name.alignment = TextAlignmentOptions.TopLeft;
+                        name.fontSize = n >= 3 ? 40 : 44;
+                        var st = UI.Text(row, stat, n >= 3 ? 22 : 25, Palette.Muted, TextLook.Plain, "Stats");
+                        st.alignment = TextAlignmentOptions.BottomLeft;
+                        st.rectTransform.anchorMin = new Vector2(0, 0);
+                        st.rectTransform.anchorMax = new Vector2(1, 0);
+                        st.rectTransform.pivot = new Vector2(0.5f, 0);
+                        st.rectTransform.offsetMin = new Vector2(182, 4);
+                        st.rectTransform.offsetMax = new Vector2(-130, statH);
+                    }
 
                     var score = UI.Text(row, "0", 58, PlayerStyle.Color(i), TextLook.Outline, "Score");
                     score.alignment = TextAlignmentOptions.Right;
@@ -516,6 +547,40 @@ namespace PlayMates
                 }
             }
             y -= panelH + 30;
+
+            // Awards: up to three little pills under the scores, each in a different player's colour.
+            var badges = new List<RectTransform>();
+            if (awards != null && awards.Length > 0 && multi)
+            {
+                var row = UI.Rect("Awards", content);
+                row.anchorMin = new Vector2(0, 1);
+                row.anchorMax = new Vector2(1, 1);
+                row.pivot = new Vector2(0.5f, 1);
+                row.sizeDelta = new Vector2(0, 60);
+                row.anchoredPosition = new Vector2(0, y + 12);
+                float gap = 14;
+                var widths = new float[awards.Length];
+                float total = -gap;
+                for (int k = 0; k < awards.Length; k++) { widths[k] = 70 + 17f * awards[k].title.Length; total += widths[k] + gap; }
+                float x = -total / 2;
+                for (int k = 0; k < awards.Length; k++)
+                {
+                    var (seat, title) = awards[k];
+                    var pill = UI.Rect($"Award{k}", row);
+                    pill.anchorMin = pill.anchorMax = new Vector2(0.5f, 0.5f);
+                    pill.sizeDelta = new Vector2(widths[k], 56);
+                    pill.anchoredPosition = new Vector2(x + widths[k] / 2, 0);
+                    x += widths[k] + gap;
+                    UI.Chunky(pill, Palette.Cream, 28, 6, "Pill");
+                    var dc = PlayerStyle.Color(seat);
+                    UI.Shape(pill, (p, r) => Glyphs.SeatDot(p, new Vector2(r.xMin + 30, r.center.y + 3), 12, dc), "Dot");
+                    var t = UI.Text(pill, title, 28, dc, TextLook.Plain, "Title");
+                    t.alignment = TextAlignmentOptions.Left;
+                    t.rectTransform.Stretch(52, 6, 10, 0);
+                    badges.Add(pill);
+                }
+                y -= 78;
+            }
 
             // Buttons: a big REMATCH, and two small circles under it (Home, Setup).
             var buttons = UI.Rect("Buttons", content);
@@ -567,16 +632,18 @@ namespace PlayMates
             Circle("Setup", "SETUP", 90, (p, r) => Glyphs.Sliders(p, r, Palette.Ink), () => ChangeSetup?.Invoke());
 
             fx.transform.SetAsLastSibling();
-            StartCoroutine(Celebrate(root, hero, brt, strip, winnerDot, panelRT, buttons, reRT, countUps, winner >= 0 || newBest || n == 1));
+            StartCoroutine(Celebrate(root, hero, brt, strip, winnerDot, panelRT, buttons, reRT, countUps, winner >= 0 || newBest || n == 1, badges));
             return root;
         }
 
         IEnumerator Celebrate(RectTransform root, RectTransform hero, RectTransform banner, RectTransform strip, RectTransform winnerDot,
-            RectTransform panel, RectTransform buttons, RectTransform rematch, (TextMeshProUGUI label, int value)[] countUps, bool party)
+            RectTransform panel, RectTransform buttons, RectTransform rematch, (TextMeshProUGUI label, int value)[] countUps, bool party,
+            List<RectTransform> badges = null)
         {
             // Sting → hero → banner → series → payoff (scores count up) → REMATCH.
             Sfx.Play(Sfx.Id.Win, 1f, 1f, 0);
             foreach (var t in new Transform[] { hero, banner, strip, panel, buttons }) if (t) t.localScale = Vector3.zero;
+            if (badges != null) foreach (var b in badges) if (b) b.localScale = Vector3.zero;
 
             yield return Ease.Tween(0.4f, k => hero.localScale = Vector3.one * k, Ease.OutBack);
             if (party) fx.Confetti(110);
@@ -607,6 +674,16 @@ namespace PlayMates
                 if (shown != lastShown) { lastShown = shown; Sfx.Play(Sfx.Id.Tick, 0.5f, 1f + k * 0.6f, 0); }
             }, Ease.OutCubic);
             foreach (var (label, _) in countUps) if (label != null) Spring.Pop(label.transform, 5f);
+
+            // Award pills pop one after another.
+            if (badges != null)
+                foreach (var b in badges)
+                {
+                    if (!b) continue;
+                    Sfx.Play(Sfx.Id.Pop, 0.6f, 1.2f);
+                    Haptics.Play(Haptics.Kind.Light);
+                    yield return Ease.Tween(0.22f, k => { if (b) b.localScale = Vector3.one * k; }, Ease.OutBack);
+                }
 
             yield return Ease.Tween(0.3f, k => buttons.localScale = Vector3.one * k, Ease.OutBack);
             Haptics.Play(Haptics.Kind.Medium);

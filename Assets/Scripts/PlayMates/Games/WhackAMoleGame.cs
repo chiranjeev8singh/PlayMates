@@ -8,7 +8,8 @@ namespace PlayMates
     ///
     /// Every board gets the *same* pop-up sequence, so in multiplayer the fastest hands win,
     /// not the luckiest board. Moles wear a hard hat in one player's colour:
-    /// your colour +1 · anyone else's −1 · grey decoy hat (solo) −2 · golden mole +3 · bomb −2.
+    /// your colour +1 · anyone else's −1 · grey decoy hat (solo) −2 · golden mole +3 · bomb −2 ·
+    /// steel helmet (two bops) +2 · white visitor's hat (multiplayer) −2.
     /// Hat colours come out of a shuffled bag, so every seat gets the same number of its own moles.
     /// First to <see cref="Target"/> wins; if the 60 s run out, the highest score wins.
     /// Solo is a race: the best is the fastest time to <see cref="Target"/>.
@@ -36,6 +37,8 @@ namespace PlayMates
         float finishSeconds = -1;
         int[] streaks;
         int[] levels;   // per seat: SeatLevels.Normal / Kid / Pro
+        // Round stats per seat, for the results: every tap, good bops, bad bops, bombs, golds, best streak.
+        int[] taps, good, bad, bombsHit, golds, bestStreak;
 
         public override string BestKeySuffix =>
             PlayerCount == 1 && levels != null && levels[0] != SeatLevels.Normal ? "." + SeatLevels.Tag(levels[0]).ToLowerInvariant() : "";
@@ -48,6 +51,46 @@ namespace PlayMates
         {
             int pts = Points(k, team, player);
             return levels[player] == SeatLevels.Kid && pts < 0 ? 0 : pts;
+        }
+
+        static readonly Color[] steelSparks = { Palette.Hex(0xC9D1DE), Palette.Cream, Palette.Hex(0xFFE7A0) };
+
+        public override string RoundStatLine(int seat)
+        {
+            if (taps == null || seat < 0 || seat >= taps.Length) return null;
+            int pct = taps[seat] > 0 ? Mathf.RoundToInt(100f * good[seat] / taps[seat]) : 0;
+            string line = $"{pct}% hits · best ×{bestStreak[seat]}";
+            if (golds[seat] > 0) line += $" · {golds[seat]} gold";
+            return line;
+        }
+
+        /// <summary>Up to three fun awards, each to a different player where possible, so the losers
+        /// get one too: SHARPEST (accuracy), ON FIRE (longest streak), GOLD DIGGER, BOMB MAGNET.</summary>
+        public override (int seat, string title)[] RoundAwards
+        {
+            get
+            {
+                if (taps == null || PlayerCount < 2) return null;
+                int n = PlayerCount;
+                var given = new bool[n];
+                var list = new List<(int, string)>(3);
+                float Acc(int s) => taps[s] >= 4 ? (float)good[s] / taps[s] : -1f;
+                void Give(string title, System.Func<int, float> value, float min)
+                {
+                    if (list.Count >= Mathf.Min(3, n)) return;
+                    int pick = -1;
+                    for (int s = 0; s < n; s++)
+                        if (!given[s] && value(s) >= min && (pick < 0 || value(s) > value(pick))) pick = s;
+                    if (pick < 0) return;
+                    given[pick] = true;
+                    list.Add((pick, title));
+                }
+                Give("SHARPEST", Acc, 0.5f);
+                Give("ON FIRE", s => bestStreak[s], 3);
+                Give("GOLD DIGGER", s => golds[s], 1);
+                Give("BOMB MAGNET", s => bombsHit[s], 1);
+                return list.Count > 0 ? list.ToArray() : null;
+            }
         }
 
         public override bool BestIsTime => true;
@@ -72,6 +115,8 @@ namespace PlayMates
         {
             Icons.Critter.Golden => 3,
             Icons.Critter.Bomb => -2,
+            Icons.Critter.Steel => 2,
+            Icons.Critter.Visitor => -2,
             _ => team == player ? 1 : team == -2 ? -2 : -1,   // grey decoys (solo) cost 2, so tapping everything doesn't pay
         };
 
@@ -83,6 +128,8 @@ namespace PlayMates
             {
                 Scores = new int[PlayerCount];
                 streaks = new int[PlayerCount];
+                taps = new int[PlayerCount]; good = new int[PlayerCount]; bad = new int[PlayerCount];
+                bombsHit = new int[PlayerCount]; golds = new int[PlayerCount]; bestStreak = new int[PlayerCount];
                 levels = new int[PlayerCount];
                 for (int s = 0; s < PlayerCount; s++) levels[s] = SeatLevels.Get(s);
                 Boards = new HoleView[PlayerCount][];
@@ -191,12 +238,18 @@ namespace PlayMates
         {
             if (Done) return;
             finishSeconds = (PlayTicks - TicksLeft) * TickLength + acc;
+            // Win freeze: everything still up ducks at once and nothing new pops. The bop that won stays
+            // up, squashed and dizzy, for the whole win moment.
+            foreach (var b in Boards)
+                foreach (var hv in b)
+                    if (hv.Up && !hv.Hit) hv.Duck(0.15f);
             Finish(Scores);
         }
 
         void SetStreak(int player, int n)
         {
             streaks[player] = n;
+            if (n > bestStreak[player]) bestStreak[player] = n;
             headers[player].SetStreak(n);
         }
 
@@ -263,9 +316,17 @@ namespace PlayMates
 
             float roll = Random.value;
             float bombs = Difficulty switch { 0 => 0.08f, 2 => 0.2f, _ => 0.14f };
-            var kind = roll < 0.06f ? Icons.Critter.Golden : roll < 0.06f + bombs ? Icons.Critter.Bomb : Icons.Critter.Mole;
+            // Steel helmets (two bops, +2) and, with company, white-hatted visitors (−2 for anyone).
+            float steel = 0.05f, visitors = PlayerCount > 1 ? 0.05f : 0f;
+            var kind = roll < 0.06f ? Icons.Critter.Golden
+                     : roll < 0.06f + bombs ? Icons.Critter.Bomb
+                     : roll < 0.06f + bombs + steel ? Icons.Critter.Steel
+                     : roll < 0.06f + bombs + steel + visitors ? Icons.Critter.Visitor
+                     : Icons.Critter.Mole;
             int baseTtl = (int)((18 - 8 * progress) * Speed);   // 1.8s → 1.0s on screen (normal)
-            int ttl = kind == Icons.Critter.Golden ? baseTtl * 2 / 3 : baseTtl + Random.Range(-2, 3);
+            int ttl = kind == Icons.Critter.Golden ? baseTtl * 2 / 3
+                    : kind == Icons.Critter.Steel ? baseTtl * 5 / 4   // two bops take a moment longer
+                    : baseTtl + Random.Range(-2, 3);
             // Whose mole: any player's colour; alone, your colour or a grey decoy. Only moles draw from the bag.
             int team = kind == Icons.Critter.Mole ? NextOwner() : -1;
 
@@ -310,6 +371,7 @@ namespace PlayMates
 
         void WhackHole(int player, HoleView hv)
         {
+            taps[player]++;
             if (!hv.Whackable)
             {
                 SetStreak(player, 0);
@@ -318,8 +380,23 @@ namespace PlayMates
                 Burst(player, hv.Rect, 5, missCols[player], UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
                 return;
             }
+            if (hv.Kind == Icons.Critter.Steel && hv.Dents == 0)
+            {
+                // First bop on a steel helmet: clank! It cracks but stays up. No points yet.
+                good[player]++;
+                hv.Dent();
+                Sfx.Play(Sfx.Id.Clank, 0.8f);
+                Haptics.Play(Haptics.Kind.Light);
+                Burst(player, hv.CritterRect, 6, steelSparks, UIParticles.Kind.Star, 420, 16, 0.35f);
+                Shake(player, 4f);
+                return;
+            }
             int pts = PointsFor(player, hv.Kind, hv.Team);
             Scores[player] += pts;
+            if (pts > 0) good[player]++;
+            else if (hv.Kind != Icons.Critter.Golden) bad[player]++;
+            if (hv.Kind == Icons.Critter.Bomb) bombsHit[player]++;
+            if (hv.Kind == Icons.Critter.Golden) golds[player]++;
             SetStreak(player, pts > 0 ? streaks[player] + 1 : 0);
             hv.Whack();
             headers[player].SetScore(Scores[player]);
@@ -356,6 +433,23 @@ namespace PlayMates
                     Fx.Layer?.Ring(hv.Rect.position, Palette.Gold, hv.Rect.rect.width * 0.8f);
                     Shake(player, 8f);
                     Fx.FloatText(this, zone, local, "+3", Palette.Gold, Compact ? 58 : 74, 55f);
+                    break;
+                case Icons.Critter.Steel:
+                    Sfx.Play(Sfx.Id.Clank, 0.7f, 0.8f);
+                    Sfx.Play(Sfx.Id.Whack, 1f, 0.9f);
+                    Haptics.Double(this, Haptics.Kind.Light);
+                    Burst(player, at, 14, steelSparks, UIParticles.Kind.Star, 650, 22, 0.55f);
+                    Fx.Layer?.Ring(hv.Rect.position, Palette.Cream, hv.Rect.rect.width * 0.75f, 0.3f);
+                    Shake(player, 8f);
+                    Fx.FloatText(this, zone, local, "+2", Palette.Cream, Compact ? 56 : 70, 55f);
+                    break;
+                case Icons.Critter.Visitor:
+                    // A visitor: everyone should have left it alone.
+                    Sfx.Play(Sfx.Id.Wrong, 0.9f, 0.85f);
+                    Haptics.Play(Haptics.Kind.Medium);
+                    Burst(player, at, 10, wrongCols[player], UIParticles.Kind.Circle, 420, 18, 0.45f);
+                    Shake(player, 14f);
+                    Fx.FloatText(this, zone, local, pts.ToString(), Palette.Bad, Compact ? 50 : 62, -60f);   // losses fall
                     break;
                 case Icons.Critter.Mole when pts < 0:
                     // Somebody else's mole.
