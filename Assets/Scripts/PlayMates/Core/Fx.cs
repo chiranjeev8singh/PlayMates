@@ -249,16 +249,51 @@ namespace PlayMates
         public static readonly Color[] Fire = { Palette.Orange, Palette.Bad, Palette.Gold };
         public static readonly Color[] SmokeCols = { new Color(0.35f, 0.3f, 0.45f, 0.8f), new Color(0.5f, 0.45f, 0.6f, 0.7f) };
 
+        // Pools for the per-hit effects. A pooled object stays (inactive) under the zone it last
+        // played in; when a round ends the zones are destroyed with it, so dead entries are just
+        // skipped. Nothing here outlives its screen, and no GameObject is made or destroyed per hit
+        // once the pool has warmed up.
+        static readonly Stack<TextMeshProUGUI> freeTexts = new Stack<TextMeshProUGUI>();
+        static readonly Stack<RoundedBox> freeFlashes = new Stack<RoundedBox>();
+
+        /// <summary>Pooled objects ready for reuse (tests).</summary>
+        public static int PooledTexts => freeTexts.Count;
+        public static int PooledFlashes => freeFlashes.Count;
+
+        static T Take<T>(Stack<T> pool, Transform parent) where T : Component
+        {
+            while (pool.Count > 0)
+            {
+                var item = pool.Pop();
+                if (item == null) continue;   // its old zone was destroyed
+                var rt = (RectTransform)item.transform;
+                if (rt.parent != parent) rt.SetParent(parent, false);
+                rt.SetAsLastSibling();
+                item.gameObject.SetActive(true);
+                return item;
+            }
+            return null;
+        }
+
         /// <summary>Text that pops in, rises (toward the reader's "up") and fades. Parent it inside the
         /// player's zone so it is the right way up for them.</summary>
         public static void FloatText(MonoBehaviour host, RectTransform parent, Vector2 anchoredPos, string text, Color col,
             float size = 54f, float rise = 90f, float duration = 0.75f)
         {
-            var label = UI.Text(parent, text, size, col, TextLook.Outline, "FloatText");
+            var label = Take(freeTexts, parent);
+            if (label == null) label = UI.Text(parent, text, size, col, TextLook.Outline, "FloatText");
+            else
+            {
+                label.text = text;
+                label.fontSize = size;
+                label.color = col;
+            }
             var rt = label.rectTransform;
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = new Vector2(300, size * 1.4f);
             rt.anchoredPosition = anchoredPos;
+            rt.localScale = Vector3.one * 0.3f;
+            label.alpha = 1f;
             host.StartCoroutine(FloatRoutine(label, anchoredPos, rise, duration));
         }
 
@@ -273,20 +308,31 @@ namespace PlayMates
                 label.alpha = k < 0.55f ? 1f : 1f - (k - 0.55f) / 0.45f;
                 yield return null;
             }
-            if (label != null) UnityEngine.Object.Destroy(label.gameObject);
+            if (label == null) yield break;
+            label.gameObject.SetActive(false);
+            freeTexts.Push(label);
         }
 
         /// <summary>A full-rect colour flash that fades out (bomb, go, win).</summary>
         public static void Flash(MonoBehaviour host, Transform parent, Color col, float duration = 0.25f)
         {
-            var box = UI.Box(parent, col, 0, "Flash");
+            var box = Take(freeFlashes, parent);
+            if (box == null) box = UI.Box(parent, col, 0, "Flash");
+            else
+            {
+                box.rectTransform.Stretch();
+                box.SetFill(col);
+            }
+            box.color = Color.white;
             host.StartCoroutine(FlashRoutine(box, col, duration));
         }
 
         static IEnumerator FlashRoutine(RoundedBox box, Color col, float duration)
         {
             yield return Ease.Tween(duration, k => { if (box != null) box.color = new Color(1, 1, 1, 1 - k); }, Ease.OutCubic);
-            if (box != null) UnityEngine.Object.Destroy(box.gameObject);
+            if (box == null) yield break;
+            box.gameObject.SetActive(false);
+            freeFlashes.Push(box);
         }
     }
 
