@@ -42,7 +42,8 @@ namespace PlayMates
 
         /// <summary>Can be whacked now: up and not yet hit, or still mostly visible in the first moment
         /// of ducking back down (a short grace, so a tap on a mole you can clearly see still counts).</summary>
-        public bool Whackable => !Hit && ((Up && upTime >= MinShowSeconds) || (rise > GraceRise && dur > 0 && to == 0));
+        public bool Whackable => !Hit && ((Up && upTime >= MinShowSeconds) || (grace && rise > GraceRise && dur > 0 && to == 0));
+        bool grace = true;   // false once another board's player has taken this critter
         const float GraceRise = 0.5f;   // the duck eases in, so this is the first ~0.13 s of the 0.18 s sink
         /// <summary>A mole can't be hit until it has been showing this long (~4 frames at 60 fps): no hitting
         /// it on the frame it pops, before anyone can see it. The rise eases out fast, so it is well up by then.</summary>
@@ -168,6 +169,7 @@ namespace PlayMates
             Up = true;
             Hit = false;
             Dents = 0;
+            grace = true;
             Ttl = ticks;
             upTime = 0;
             critterRT.localScale = Vector3.one;
@@ -176,9 +178,11 @@ namespace PlayMates
             Animate(1, 0.26f, true);
         }
 
-        public void Duck(float seconds = 0.18f)
+        /// <param name="grace">False when it was taken on another board: no late bop while it sinks.</param>
+        public void Duck(float seconds = 0.18f, bool grace = true)
         {
             Up = false;
+            this.grace = grace;
             Animate(0, seconds, false);
         }
 

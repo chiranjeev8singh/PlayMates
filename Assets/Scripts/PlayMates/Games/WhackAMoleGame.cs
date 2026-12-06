@@ -101,7 +101,7 @@ namespace PlayMates
             {
                 if (q == from || hole < 0) continue;
                 var o = Boards[q][hole];
-                if (o.Up && !o.Hit && o.Kind == Icons.Critter.Mischief) o.Duck(0.12f);
+                if (o.Up && !o.Hit && o.Kind == Icons.Critter.Mischief) o.Duck(0.12f, grace: false);   // taken: no late bop
             }
             if (Done) return;
             int target = -1, ties = 0;
@@ -147,7 +147,7 @@ namespace PlayMates
             {
                 Icons.Critter.Bomb => BotHitBomb,
                 Icons.Critter.Visitor => BotHitWrong,
-                Icons.Critter.Mole => hv.Team == p ? BotHitGood : BotHitWrong,
+                Icons.Critter.Mole => PointsFor2(Icons.Critter.Mole, hv.Team, p) > 0 ? BotHitGood : BotHitWrong,   // own (or, in 2v2, a teammate's) colour
                 _ => BotHitGood,   // golden, steel, mischief
             };
             botAt[p][hole] = Random.value < chance ? clock + BotReact + Random.Range(-BotJitter, BotJitter) : -1;
@@ -179,7 +179,8 @@ namespace PlayMates
         public override string RoundStatLine(int seat)
         {
             if (taps == null || seat < 0 || seat >= taps.Length) return null;
-            int pct = taps[seat] > 0 ? Mathf.RoundToInt(100f * good[seat] / taps[seat]) : 0;
+            if (taps[seat] == 0) return levels[seat] == SeatLevels.Bot ? "Bot · no bops" : "No bops";
+            int pct = Mathf.RoundToInt(100f * good[seat] / taps[seat]);
             string line = $"{pct}% hits · best ×{bestStreak[seat]}";
             if (golds[seat] > 0) line += $" · {golds[seat]} gold";
             return line;
@@ -233,7 +234,7 @@ namespace PlayMates
         static readonly Vector2 HoleHalf = new Vector2(0.135f, 0.13f);
 
         int PointsFor2(Icons.Critter k, int team, int player) =>
-            teams && k == Icons.Critter.Mole && team >= 0 && TeamOf(team) == TeamOf(player) ? 1 : Points(k, team, player);
+            teams && k == Icons.Critter.Mole && team >= 0 && TeamOf(team) == TeamOf(player) ? 1 : Points(k, team, player);   // team >= 0: TeamOf(-2) would read as team 0
 
         public static int Points(Icons.Critter k, int team, int player) => k switch
         {
@@ -565,7 +566,7 @@ namespace PlayMates
                     Burst(player, hv.Rect, 24, Fx.Fire, UIParticles.Kind.Circle, 700, 26, 0.55f, 300);
                     Burst(player, hv.Rect, 10, Fx.SmokeCols, UIParticles.Kind.Smoke, 220, 30, 0.9f, -200);
                     Fx.Layer?.Ring(hv.Rect.position, Palette.Bad, hv.Rect.rect.width * 0.9f, 0.4f);
-                    Fx.Flash(this, zone, Palette.A(Palette.Bad, 0.55f), 0.35f);
+                    Fx.Flash(this, ZoneEdgeOf(player), Palette.A(Palette.Bad, 0.55f), 0.35f);
                     Shake(player, 26f);
                     Fx.FloatText(this, zone, local, "-2", Palette.Bad, Compact ? 50 : 64, -60f);   // losses fall
                     break;

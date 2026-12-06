@@ -141,10 +141,22 @@ namespace PlayMates
             for (int k = 0; k < 3; k++) optionLabels[i][k].text = q.Options[k].ToString();
         }
 
-        static Question Make()
+        /// <summary>A new sum for the difficulty slider: Easy is small additions, Normal mixes additions and
+        /// times tables up to 12, Hard adds two-digit numbers and bigger times tables.</summary>
+        Question Make()
         {
-            int a = Random.Range(2, 13), b = Random.Range(2, 13);
-            bool add = Random.value < 0.5f;
+            int a, b;
+            bool add;
+            switch (Difficulty)
+            {
+                case 0: add = true; a = Random.Range(1, 11); b = Random.Range(1, 11); break;
+                case 2:
+                    add = Random.value < 0.5f;
+                    if (add) { a = Random.Range(12, 60); b = Random.Range(12, 40); }
+                    else { a = Random.Range(4, 16); b = Random.Range(6, 13); }
+                    break;
+                default: add = Random.value < 0.5f; a = Random.Range(2, 13); b = Random.Range(2, 13); break;
+            }
             int ans = add ? a + b : a * b;
             var opts = new HashSet<int> { ans };
             while (opts.Count < 3) opts.Add(Mathf.Max(0, ans + Random.Range(-5, 6)));

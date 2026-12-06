@@ -40,11 +40,6 @@ namespace PlayMates
         void Build(RectTransform root)
         {
             UI.Box(root, Palette.Cream, 0, "Background");   // shows as thin white lines between zones
-            // Zone colours bleed to the screen edges, behind the Dynamic Island and the home bar; the
-            // zones themselves (HUD and board) stay inside the safe area and cover the rest of this.
-            var bleed = UI.Rect("Bleed", root).Stretch();
-            foreach (var (player, min, max, _) in MiniGame.Layout(PlayerCount))
-                UI.Box(bleed, PlayerStyle.ZoneTop(player), 0, $"Bleed{player}").rectTransform.Anchor(min, max, 0);
             area = UI.Rect("Area", root).Stretch();
             var safe = area.gameObject.AddComponent<SafeArea>();
             safe.Sides = false;
@@ -158,9 +153,19 @@ namespace PlayMates
             var rt = UI.Rect(Info.Id, area).Stretch();
             Game = (MiniGame)rt.gameObject.AddComponent(Info.GameType);
             Game.Difficulty = Difficulty;
+            Game.EdgeInsets = UnsafeBands();
             Game.Finished += OnFinished;
             Game.Init(PlayerCount);
             close.transform.parent.gameObject.SetActive(true);
+        }
+
+        /// <summary>The bands outside the safe area (below, above), in canvas units: the zones' colour fills them.</summary>
+        Vector2 UnsafeBands()
+        {
+            var sa = Screen.safeArea;
+            float h = ((RectTransform)transform).rect.height;
+            if (Screen.height <= 0 || h <= 0) return Vector2.zero;
+            return new Vector2(sa.yMin / Screen.height * h, (Screen.height - sa.yMax) / Screen.height * h);
         }
 
         void OnFinished(int[] scores) => StartCoroutine(EndRound(scores));
@@ -254,6 +259,7 @@ namespace PlayMates
                     if (teamGame) runnerUp = -1;   // a team loses together: "NICE TRY!" for both
                     var z = game.ZoneOf(i);
                     var scrim = UI.Box(z, Palette.A(Palette.Shade, 0.45f), 0, "LoseScrim");
+                    game.FullBleed(scrim.rectTransform, i);
                     scrim.color = new Color(1, 1, 1, 0);   // a tint over the fill: fades the scrim in
                     var word = UI.Text(z, i == runnerUp ? "SO CLOSE!" : "NICE TRY!", game.Compact ? 48 : 60, Palette.A(Palette.Cream, 0.85f), TextLook.Outline, "LoseWord");
                     word.rectTransform.localScale = Vector3.zero;

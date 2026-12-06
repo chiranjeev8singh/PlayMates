@@ -107,7 +107,7 @@ namespace PlayMates
                 Haptics.Play(Haptics.Kind.Medium);
                 for (int i = 0; i < PlayerCount; i++)
                 {
-                    Fx.Flash(this, Zones[i], Palette.A(Palette.Cream, 0.6f), 0.18f);
+                    Fx.Flash(this, ZoneEdgeOf(i), Palette.A(Palette.Cream, 0.6f), 0.18f);
                     Spring.Pop(mainLabels[i].transform, 9f);
                 }
                 Refresh();

@@ -72,11 +72,27 @@ namespace PlayMates
         }
         /// <summary>A player's zone content rect (faces that player).</summary>
         public RectTransform ZoneOf(int player) => Zones[player];
+        /// <summary>The whole zone, out to the screen edge (for flashes that should fill it).</summary>
+        public RectTransform ZoneEdgeOf(int player) => (RectTransform)Zones[player].parent;
+
+        /// <summary>Stretch a full-zone overlay (a scrim) made inside <see cref="ZoneOf"/> out to the screen edge.</summary>
+        public void FullBleed(RectTransform rt, int player)
+        {
+            if (edgeLo == null) return;
+            rt.offsetMin -= new Vector2(0, edgeLo[player]);
+            rt.offsetMax += new Vector2(0, edgeHi[player]);
+        }
         /// <summary>True while the pause sheet is open: input is ignored (time is frozen by timeScale).</summary>
         public static bool Paused;
 
         int leader = -1, leaderCandidate = -1;
         float leaderSince;
+
+        /// <summary>The unsafe bands outside this game's rect (x: below it, behind the home bar; y: above it,
+        /// behind the Dynamic Island), in canvas units. Set before Init: the zones' colour reaches the screen
+        /// edges while everything played on stays inside the safe area.</summary>
+        public Vector2 EdgeInsets;
+        float[] edgeLo, edgeHi;   // per zone: how far its colour reaches past its content, at its own bottom / top
 
         public void Init(int players)
         {
@@ -85,17 +101,26 @@ namespace PlayMates
             Zones = new RectTransform[players];
             Flipped = new bool[players];
             Backdrops = new Backdrop[players];
+            edgeLo = new float[players];
+            edgeHi = new float[players];
             foreach (var (player, min, max, flipped) in Layout(players))
             {
                 var outer = UI.Rect($"Zone{player}", root).Anchor(min, max, Gap);
+                // A zone on the screen's bottom or top edge reaches on into the unsafe band there.
+                float below = min.y <= 0.001f ? EdgeInsets.x : 0f, above = max.y >= 0.999f ? EdgeInsets.y : 0f;
+                outer.offsetMin -= new Vector2(0, below);
+                outer.offsetMax += new Vector2(0, above);
                 outer.pivot = new Vector2(0.5f, 0.5f);
                 if (flipped) outer.localEulerAngles = new Vector3(0, 0, 180);
+                // In the zone's own space a rotated zone's bottom is the screen's top.
+                edgeLo[player] = flipped ? above : below;
+                edgeHi[player] = flipped ? below : above;
                 UI.ClipChildren(outer);   // stencil mask: RectMask2D clips everything once rotated 180°
-                var inner = UI.Rect("Content", outer).Stretch();   // shaken on impacts
-                var bd = Backdrop.Create(inner, PlayerStyle.ZoneTop(player), PlayerStyle.ZoneBottom(player));
+                var bd = Backdrop.Create(outer, PlayerStyle.ZoneTop(player), PlayerStyle.ZoneBottom(player));
                 Backdrops[player] = bd;
                 var bubbleCol = Palette.Darken(PlayerStyle.Color(player), 0.035f);
-                UI.Shape(inner, (p, r) => GameIntro.PaintBubbles(p, r, bubbleCol), "Bubbles");   // faint, so the field isn't blank
+                UI.Shape(outer, (p, r) => GameIntro.PaintBubbles(p, r, bubbleCol), "Bubbles");   // faint, so the field isn't blank
+                var inner = UI.Rect("Content", outer).Stretch(0, edgeLo[player], 0, edgeHi[player]);   // the safe part; shaken on impacts
                 Zones[player] = inner;
                 Flipped[player] = flipped;
             }
@@ -139,6 +164,7 @@ namespace PlayMates
             {
                 // The board shows under a light scrim so players learn it; the scrim lifts at GO.
                 scrims[i] = UI.Box(Zones[i], Palette.A(Palette.Shade, 0.25f), 0, "CountScrim");
+                FullBleed(scrims[i].rectTransform, i);
                 var g = UI.Rect("Countdown", Zones[i]);
                 g.anchorMin = g.anchorMax = new Vector2(0.5f, 0.5f);
                 float d = Compact ? 204 : 278;
@@ -280,12 +306,14 @@ namespace PlayMates
         /// <summary>Games played in rounds (Reaction) show round pips instead of the progress track.</summary>
         protected bool HudPips;
 
+        bool SameTeam(int a, int b) => TeamOf(a) >= 0 && TeamOf(a) == TeamOf(b);
+
         protected void Finish(int[] scores)
         {
             if (Done) return;
             Done = true;
             FinalScores = (int[])scores.Clone();
-            RefreshHud(scores);
+            RefreshHud(HudScores ?? scores);   // what the HUD shows (team totals in 2v2), not the raw scores
             Finished?.Invoke(scores);
         }
 
@@ -316,7 +344,7 @@ namespace PlayMates
             for (int i = 0; i < scores.Length; i++)
             {
                 if (scores[i] > best) { best = scores[i]; bestAt = i; ties = 1; }
-                else if (scores[i] == best) ties++;
+                else if (scores[i] == best && !SameTeam(i, bestAt)) ties++;   // teammates share a total: not a tie
             }
             int now = PlayerCount > 1 && ties == 1 && best > 0 ? bestAt : -1;
             if (now != leaderCandidate) { leaderCandidate = now; leaderSince = Time.time; }
@@ -328,7 +356,7 @@ namespace PlayMates
                 if (h == null) continue;
                 float progress = ScoreTarget > 0 ? (float)scores[i] / ScoreTarget : best > 0 ? (float)scores[i] / best : 0f;
                 if (!HudPips) h.SetProgress(Mathf.Clamp01(progress), ScoreTarget > 0 && scores[i] >= ScoreTarget * 0.8f);
-                if (!Done) h.SetLeader(HudCrown && i == leader);
+                if (!Done) h.SetLeader(HudCrown && leader >= 0 && (i == leader || SameTeam(i, leader)));
             }
         }
 
