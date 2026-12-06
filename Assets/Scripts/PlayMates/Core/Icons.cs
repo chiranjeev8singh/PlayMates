@@ -137,11 +137,37 @@ namespace PlayMates
             var dome = domeBuf;
             Painter.EllipsePoints(dome, baseC, r * 0.95f, r * 0.72f, 0, Mathf.PI, 22);
             p.Polygon(dome, col, baseC + new Vector2(0, r * 0.3f));
-            // Ridge stripe and a soft highlight.
-            p.RoundedRect(new Rect(c.x - r * 0.12f, baseC.y, r * 0.24f, r * 0.7f), r * 0.1f, Palette.Darken(col, 0.18f));
-            p.Ellipse(baseC + new Vector2(-r * 0.45f, r * 0.42f), r * 0.16f, r * 0.09f, new Color(1, 1, 1, 0.45f));
+            // The seat's emblem on the front (so the hat never relies on colour alone), or the
+            // plain ridge stripe for a hat that is nobody's seat (solo grey decoys); and a soft highlight.
+            int seat = PlayerStyle.SeatOf(col);
+            if (seat >= 0) Emblem(p, baseC + new Vector2(0, r * 0.34f), r * 0.24f, seat, Palette.Darken(col, 0.5f));
+            else p.RoundedRect(new Rect(c.x - r * 0.12f, baseC.y, r * 0.24f, r * 0.7f), r * 0.1f, Palette.Darken(col, 0.18f));
+            p.Ellipse(baseC + new Vector2(-r * 0.5f, r * 0.42f), r * 0.14f, r * 0.08f, new Color(1, 1, 1, 0.45f));
             // Brim.
             p.RoundedRect(new Rect(c.x - r * 1.12f, baseC.y - r * 0.12f, r * 2.24f, r * 0.22f), r * 0.11f, Palette.Darken(col, 0.3f));
+        }
+
+        static readonly List<Vector2> emblemBuf = new List<Vector2>(4);
+
+        /// <summary>A seat's emblem, a shape as well as a colour: P1 circle, P2 triangle, P3 square, P4 star.
+        /// <paramref name="s"/> is its half-size.</summary>
+        public static void Emblem(Painter p, Vector2 c, float s, int seat, Color col)
+        {
+            switch (seat % 4)
+            {
+                case 0: p.Circle(c, s * 0.92f, col); break;
+                case 1:
+                    emblemBuf.Clear();
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float a = Mathf.PI / 2 + k * Mathf.PI * 2 / 3;
+                        emblemBuf.Add(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a) - 0.12f) * s * 1.2f);
+                    }
+                    p.Polygon(emblemBuf, col);
+                    break;
+                case 2: p.RoundedRect(new Rect(c.x - s * 0.82f, c.y - s * 0.82f, s * 1.64f, s * 1.64f), s * 0.2f, col); break;
+                default: p.Star(c, s * 1.18f, s * 0.5f, col, 5); break;
+            }
         }
 
         static readonly Color SteelCol = Palette.Hex(0x56617A);

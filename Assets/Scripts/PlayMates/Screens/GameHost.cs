@@ -40,6 +40,11 @@ namespace PlayMates
         void Build(RectTransform root)
         {
             UI.Box(root, Palette.Cream, 0, "Background");   // shows as thin white lines between zones
+            // Zone colours bleed to the screen edges, behind the Dynamic Island and the home bar; the
+            // zones themselves (HUD and board) stay inside the safe area and cover the rest of this.
+            var bleed = UI.Rect("Bleed", root).Stretch();
+            foreach (var (player, min, max, _) in MiniGame.Layout(PlayerCount))
+                UI.Box(bleed, PlayerStyle.ZoneTop(player), 0, $"Bleed{player}").rectTransform.Anchor(min, max, 0);
             area = UI.Rect("Area", root).Stretch();
             var safe = area.gameObject.AddComponent<SafeArea>();
             safe.Sides = false;

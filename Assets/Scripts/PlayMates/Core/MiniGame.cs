@@ -106,7 +106,7 @@ namespace PlayMates
         }
 
         /// <summary>Zone anchors per player count: (player, anchorMin, anchorMax, rotated 180°).</summary>
-        static (int, Vector2, Vector2, bool)[] Layout(int n)
+        public static (int, Vector2, Vector2, bool)[] Layout(int n)
         {
             var v = new Func<float, float, Vector2>((x, y) => new Vector2(x, y));
             switch (n)
@@ -372,7 +372,7 @@ namespace PlayMates
 
         /// <param name="hasTarget">The game is won by reaching a score, so the clock is only a backstop:
         /// its pill is smaller and shows a clock glyph.</param>
-        public ZoneHeader(RectTransform zone, int player, bool compact, bool showTimer = true, float unused = 0, bool hasTarget = false)
+        public ZoneHeader(RectTransform zone, int player, bool compact, bool showTimer = true, float unused = 0, bool hasTarget = false, bool emblem = false)
         {
             col = PlayerStyle.Color(player);
             pill = PlayerStyle.Tone(player, 0.1f);
@@ -394,6 +394,20 @@ namespace PlayMates
             scoreRT = sRT;
             scorePill = UI.Chunky(sRT, pill, 40, 0, "Pill");
             score = UI.Text(sRT, "0", compact ? 50 : 64, ink, TextLook.Plain, "Score");
+            if (emblem)
+            {
+                // The seat's hat emblem beside the score, so you know your shape as well as your colour.
+                float ew = compact ? 34 : 42;
+                score.rectTransform.offsetMin = new Vector2(ew * 0.75f, 0);
+                var eRT = UI.Rect("Emblem", sRT);
+                eRT.anchorMin = eRT.anchorMax = new Vector2(0, 0.5f);
+                eRT.pivot = new Vector2(0, 0.5f);
+                eRT.sizeDelta = new Vector2(ew, ew);
+                eRT.anchoredPosition = new Vector2(compact ? 12 : 16, 0);
+                int seat = player;
+                var eCol = ink;
+                UI.Shape(eRT, (p, r) => Icons.Emblem(p, r.center, r.width * 0.36f, seat, eCol), "Icon");
+            }
 
             // Leader crown, sitting on the pill's top edge.
             crown = UI.Rect("Crown", sRT);

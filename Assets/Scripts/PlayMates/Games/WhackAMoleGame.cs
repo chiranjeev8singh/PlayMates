@@ -77,8 +77,20 @@ namespace PlayMates
             return levels[player] == SeatLevels.Kid && pts < 0 ? 0 : pts;
         }
 
-        void Buzz(int player, Haptics.Kind k) { if (levels[player] != SeatLevels.Bot) Haptics.Play(k); }
-        void Buzz2(int player, Haptics.Kind k) { if (levels[player] != SeatLevels.Bot) Haptics.Double(this, k); }
+        // One phone, many hands: with two or more people playing, ordinary hits stay quiet and only the
+        // big moments buzz (gold, bombs, wrong hats), at most one buzz every 0.15 s.
+        float lastBuzz = -1f;
+        bool Quiet => humans > 1;
+        int humans;
+        bool CanBuzz(int player, bool big)
+        {
+            if (levels[player] == SeatLevels.Bot || (Quiet && !big)) return false;
+            if (Quiet && Time.unscaledTime - lastBuzz < 0.15f) return false;
+            lastBuzz = Time.unscaledTime;
+            return true;
+        }
+        void Buzz(int player, Haptics.Kind k, bool big = false) { if (CanBuzz(player, big)) Haptics.Play(k); }
+        void Buzz2(int player, Haptics.Kind k, bool big = false) { if (CanBuzz(player, big)) Haptics.Double(this, k); }
 
         /// <summary>The first to bop a mischief mole sends a bomb to the leader (the highest score among
         /// everyone else), popping into an empty hole on their board only. The mischief mole is gone from
@@ -253,6 +265,7 @@ namespace PlayMates
                     botAt[s] = new float[9];
                     for (int h = 0; h < 9; h++) botAt[s][h] = -1;
                     if (levels[s] == SeatLevels.Bot) anyBot = true;
+                    else humans++;
                 }
                 Boards = new HoleView[PlayerCount][];
                 Huds = headers = new ZoneHeader[PlayerCount];
@@ -261,7 +274,7 @@ namespace PlayMates
             }
 
             // Single player: the header shares the top-left corner with the close button.
-            headers[i] = new ZoneHeader(zone, i, Compact, true, 0, hasTarget: true);
+            headers[i] = new ZoneHeader(zone, i, Compact, true, 0, hasTarget: true, emblem: PlayerCount > 1);
             float headerH = ZoneHeader.Height(Compact);
 
             // Holes dug straight into the player's colour, in a loose staggered pattern.
@@ -548,7 +561,7 @@ namespace PlayMates
             {
                 case Icons.Critter.Bomb:
                     Sfx.Play(Sfx.Id.Boom);
-                    Buzz(player, Haptics.Kind.Medium);
+                    Buzz(player, Haptics.Kind.Heavy, true);
                     Burst(player, hv.Rect, 24, Fx.Fire, UIParticles.Kind.Circle, 700, 26, 0.55f, 300);
                     Burst(player, hv.Rect, 10, Fx.SmokeCols, UIParticles.Kind.Smoke, 220, 30, 0.9f, -200);
                     Fx.Layer?.Ring(hv.Rect.position, Palette.Bad, hv.Rect.rect.width * 0.9f, 0.4f);
@@ -559,7 +572,7 @@ namespace PlayMates
                 case Icons.Critter.Golden:
                     Sfx.Play(Sfx.Id.Golden);
                     Sfx.Play(Sfx.Id.Whack, 0.6f);
-                    Buzz2(player, Haptics.Kind.Light);
+                    Buzz2(player, Haptics.Kind.Light, true);
                     Burst(player, at, 20, Fx.GoldSparks, UIParticles.Kind.Star, 750, 26, 0.7f);
                     Fx.Layer?.Ring(hv.Rect.position, Palette.Gold, hv.Rect.rect.width * 0.8f);
                     Shake(player, 8f);
@@ -585,7 +598,7 @@ namespace PlayMates
                 case Icons.Critter.Visitor:
                     // A visitor: everyone should have left it alone.
                     Sfx.Play(Sfx.Id.Wrong, 0.9f, 0.85f);
-                    Buzz(player, Haptics.Kind.Medium);
+                    Buzz(player, Haptics.Kind.Error, true);
                     Burst(player, at, 10, wrongCols[player], UIParticles.Kind.Circle, 420, 18, 0.45f);
                     Shake(player, 14f);
                     Fx.FloatText(this, zone, local, pts.ToString(), Palette.Bad, Compact ? 50 : 62, -60f);   // losses fall
@@ -593,7 +606,7 @@ namespace PlayMates
                 case Icons.Critter.Mole when pts < 0:
                     // Somebody else's mole.
                     Sfx.Play(Sfx.Id.Wrong, 0.8f);
-                    Buzz(player, Haptics.Kind.Light);
+                    Buzz(player, Haptics.Kind.Error, true);
                     Burst(player, at, 8, wrongCols[player], UIParticles.Kind.Circle, 380, 16, 0.4f);
                     Shake(player, 10f);
                     Fx.FloatText(this, zone, local, pts.ToString(), Palette.Bad, Compact ? 50 : 62, -60f);   // losses fall

@@ -70,6 +70,13 @@ namespace PlayMates
 
         public static Color Color(int i) => Colors[i % Colors.Length];
         public static string Name(int i) => $"P{i + 1}";
+        /// <summary>The seat whose colour this is, or -1 (e.g. a grey decoy hat).</summary>
+        public static int SeatOf(Color c)
+        {
+            for (int i = 0; i < Colors.Length; i++)
+                if (Mathf.Abs(Colors[i].r - c.r) + Mathf.Abs(Colors[i].g - c.g) + Mathf.Abs(Colors[i].b - c.b) < 0.02f) return i;
+            return -1;
+        }
         /// <summary>Backdrop colours for the player's zone: a light top fading into their colour.</summary>
         public static Color ZoneTop(int i) => Color(i);
         public static Color ZoneBottom(int i) => Color(i);
