@@ -362,7 +362,7 @@ namespace PlayMates
                     if (hv.Up && --hv.Ttl <= 0)
                     {
                         // One of your own moles got away: a little puff of dust as it sinks, so you notice.
-                        bool escaped = !hv.Hit && hv.Kind == Icons.Critter.Mole && hv.Team == p;
+                        bool escaped = !hv.Hit && hv.Kind == Icons.Critter.Mole && hv.Team >= 0 && PointsFor2(Icons.Critter.Mole, hv.Team, p) > 0;
                         hv.Duck();
                         if (escaped) Burst(p, hv.Rect, 7, missCols[p], UIParticles.Kind.Smoke, 160, 22, 0.5f, -120, 160);
                     }
@@ -515,6 +515,8 @@ namespace PlayMates
 
         void WhackHole(int player, HoleView hv)
         {
+            // A second tap on a critter that was just bopped (kids double-tap) isn't a miss: ignore it.
+            if (hv.Hit) return;
             taps[player]++;
             if (!hv.Whackable)
             {

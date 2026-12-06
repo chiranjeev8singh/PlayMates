@@ -54,9 +54,6 @@
     "com.unity.modules.video": "1.0.0",
     "com.unity.modules.wind": "1.0.0",
     "com.unity.modules.xr": "1.0.0",
-    "com.unity.pipeline": "1.0.1",
-    "com.unity.services.authentication": "3.9.1",
-    "com.unity.remote-config": "4.3.1",
-    "com.unity.services.cloudsave": "3.4.2"
+    "com.unity.pipeline": "1.0.1"
   }
 }

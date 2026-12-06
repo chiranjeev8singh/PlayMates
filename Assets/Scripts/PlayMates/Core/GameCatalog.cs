@@ -18,6 +18,7 @@ namespace PlayMates
         public string TeamChip;                     // with 4 players, tapping the chip switches to 2v2 (null: no teams)
         public HelpRow[] Help;                      // the how-to-play card's icon rows
         public string HelpFooter;                   // one line under the rows
+        public string TeamHelpFooter;               // the footer in a 2v2 game (4 players, teams on)
     }
 
     /// <summary>One line of the how-to-play card: a small picture and a short sentence.</summary>
@@ -55,7 +56,8 @@ namespace PlayMates
                     new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Visitor, null), "White visitor hat (2+ players): -2"),
                     new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Mischief, null), "Masked mole: +1, and first to bop it sends a bomb to the leader!"),
                 },
-                HelpFooter = "Hold the phone flat between you. First to 20 wins!" },
+                HelpFooter = "Hold the phone flat between you. First to 20 wins!",
+                TeamHelpFooter = "2v2: your teammate's hats count too. First team to 40 wins!" },
             new GameInfo { Id = "tap_race", Title = "Tap Race", Subtitle = "Tap tap tap! Fastest fingers win",
                 Rules = "Smash your button as fast as you can. Most taps in 10 seconds wins!", HasDifficulty = false,
                 Color = Palette.Orange, GameType = typeof(TapRaceGame), PaintIcon = Icons.TapCard, Chip = "10 SECONDS",

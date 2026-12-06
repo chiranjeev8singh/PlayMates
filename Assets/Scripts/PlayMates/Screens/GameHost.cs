@@ -76,6 +76,12 @@ namespace PlayMates
 
         void OnDestroy() => SetPaused(false);
 
+        /// <summary>A phone call or a swipe home mid-round opens the pause sheet, so nobody loses the round.</summary>
+        void OnApplicationPause(bool paused)
+        {
+            if (paused) Pause();
+        }
+
         static void SetPaused(bool on)
         {
             MiniGame.Paused = on;

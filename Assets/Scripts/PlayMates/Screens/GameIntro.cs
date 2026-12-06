@@ -50,8 +50,11 @@ namespace PlayMates
             p.Circle(new Vector2(r.xMax - w * 0.25f, r.yMax - w * 0.04f), w * 0.08f, c);
         }
 
+        int players;
+
         void Build(RectTransform root, int players)
         {
+            this.players = players;
             var col = Info.Color;
             UI.Box(root, Palette.Paper, 0, "Background");
 
@@ -406,7 +409,8 @@ namespace PlayMates
                 line.fontSizeMax = 34;
             }
 
-            var foot = UI.Text(cardRT, Info.HelpFooter ?? "Hold the phone flat between you!", 28, Palette.Muted, TextLook.Plain, "Footer");
+            bool twoVsTwo = players == 4 && Info.TeamHelpFooter != null && AppRoot.Instance != null && AppRoot.Instance.Teams;
+            var foot = UI.Text(cardRT, (twoVsTwo ? Info.TeamHelpFooter : Info.HelpFooter) ?? "Hold the phone flat between you!", 28, Palette.Muted, TextLook.Plain, "Footer");
             foot.textWrappingMode = TextWrappingModes.Normal;
             foot.rectTransform.anchorMin = new Vector2(0, 0);
             foot.rectTransform.anchorMax = new Vector2(1, 0);

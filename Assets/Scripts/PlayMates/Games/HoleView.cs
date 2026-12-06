@@ -192,6 +192,13 @@ namespace PlayMates
         {
             Dents++;
             Ttl = Mathf.Max(Ttl, 6);
+            if (!Up)
+            {
+                // Bopped in the grace moment as it sank: it pops back up, so the second bop is possible.
+                Up = true;
+                grace = true;
+                Animate(1, 0.15f, true);
+            }
             critter.Redraw();
             squashT = 0.08f;   // a smaller flinch than a knock-out
         }
