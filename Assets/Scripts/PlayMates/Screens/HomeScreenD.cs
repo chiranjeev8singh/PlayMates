@@ -80,11 +80,8 @@ namespace PlayMates
             MakeToggleD(tray, 1, (p, r) => Icons.Note(p, r, Sfx.MusicOn), () => Sfx.MusicOn = !Sfx.MusicOn);
             MakeToggleD(tray, 2, (p, r) => Glyphs.Phone(p, r, Haptics.On), () => { Haptics.On = !Haptics.On; Haptics.Play(Haptics.Kind.Medium); });
 
-            // PLAY in Ink, MATES one letter per seat colour.
-            var sb = new System.Text.StringBuilder("PLAY");
-            string mates = "MATES";
-            for (int i = 0; i < mates.Length; i++)
-                sb.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(PlayerStyle.Color(i))).Append('>').Append(mates[i]).Append("</color>");
+            // HUDDLE in Ink, UP in the big red button's colour.
+            var sb = new System.Text.StringBuilder("HUDDLE <color=#").Append(ColorUtility.ToHtmlStringRGB(Palette.Bad)).Append(">UP</color>");
             var title = UI.Text(header, sb.ToString(), 78, Palette.Ink, TextLook.Plain, "Title");
             title.richText = true;
             title.alignment = TextAlignmentOptions.Left;

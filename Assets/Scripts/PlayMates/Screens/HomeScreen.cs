@@ -139,7 +139,7 @@ namespace PlayMates
             MakeToggle(bar, 1, (p, r) => Icons.Note(p, r, Sfx.MusicOn), () => Sfx.MusicOn = !Sfx.MusicOn);
             MakeToggle(bar, 2, (p, r) => Glyphs.Phone(p, r, Haptics.On), () => { Haptics.On = !Haptics.On; Haptics.Play(Haptics.Kind.Medium); });
 
-            var title = UI.Text(header, "PLAYMATES", 112, Palette.Cream, TextLook.Outline, "Title");
+            var title = UI.Text(header, "HUDDLE UP", 112, Palette.Cream, TextLook.Outline, "Title");
             title.rectTransform.anchorMin = new Vector2(0, 0.5f);
             title.rectTransform.anchorMax = new Vector2(1, 0.5f);
             title.rectTransform.sizeDelta = new Vector2(0, 130);

@@ -87,7 +87,11 @@ namespace PlayMates
             }
         }
 
-        void Start() => ShowHome();
+        void Start()
+        {
+            ShowHome();
+            LaunchIntro.Create();   // the opening animation plays once over home
+        }
 
         void Swap(MonoBehaviour screen)
         {
