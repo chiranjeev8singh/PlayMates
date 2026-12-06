@@ -36,7 +36,7 @@ namespace PlayMates
 
         void Build(RectTransform root, int players)
         {
-            if (Style != 0) { BuildV3(root, players); return; }   // design options, HomeScreenOptions.cs
+            if (!Classic) { BuildD(root, players); return; }   // the party-board home, HomeScreenD.cs
             Backdrop.Create(root, Palette.Paper, Palette.Paper);
 
             var safe = UI.Rect("Safe", root).Stretch();
@@ -196,7 +196,7 @@ namespace PlayMates
 
         void Update()
         {
-            if (Style != 0) return;
+            if (!Classic) return;
             // Two columns that fill the width; cards keep a fixed height.
             float w = grid.rect.width;
             if (Mathf.Approximately(w, lastWidth) || w <= 0) return;
@@ -207,7 +207,7 @@ namespace PlayMates
         /// <summary>Choose the player count and show the games that support it. Public for tests.</summary>
         public void Select(int n, bool silent = false)
         {
-            if (Style != 0) { SelectV3(n, silent); return; }
+            if (!Classic) { SelectD(n, silent); return; }
             PlayerCount = n;
             for (int k = 0; k < segments.Count; k++)
             {

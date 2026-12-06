@@ -6,7 +6,7 @@ using UnityEngine.UI;
 namespace PlayMates
 {
     /// <summary>
-    /// Home option D, "Party board" (Style 4): a full rejig grown from option C.
+    /// The home screen, "party board" (chosen 2026-12-06).
     /// Light stage with tone-on-tone confetti; a two-colour wordmark with the sound toggles in a
     /// tray beside it; 2×2 game tiles with the picture in a tone window, a tone rule chip and a
     /// play disc; and an Ink dock at the bottom (it runs under the home bar) where you pick the
@@ -14,6 +14,14 @@ namespace PlayMates
     /// </summary>
     public partial class HomeScreen
     {
+        /// <summary>true builds the previous (classic) home in HomeScreen.cs instead. Read when the screen is built.</summary>
+        public static bool Classic = false;
+
+        RectTransform tileArea;
+        string shownIds;
+        RectTransform segHighlight;
+        Coroutine segSlide;
+
         static readonly Color StageTone = Palette.Hex(0xDCEAF8);   // a shade of Paper
         static readonly Color DockTone = Palette.Hex(0x3B4475);    // a shade of Ink
 
@@ -34,8 +42,8 @@ namespace PlayMates
             col.childForceExpandHeight = false;
 
             BuildHeaderD(content);
-            v3Cards = UI.Rect("Cards", content);
-            v3Cards.Layout(flexHeight: 1);
+            tileArea = UI.Rect("Cards", content);
+            tileArea.Layout(flexHeight: 1);
             BuildDock(content);
 
             fx = UIParticles.Create(root, "Fx");
@@ -122,11 +130,11 @@ namespace PlayMates
 
         void BuildTilesD(List<GameInfo> games)
         {
-            var v = Layout(v3Cards, vertical: true, 18);
+            var v = Layout(tileArea, vertical: true, 18);
             v.childForceExpandHeight = true;
             for (int i = 0; i < games.Count; i += 2)
             {
-                var row = UI.Rect("Row", v3Cards);
+                var row = UI.Rect("Row", tileArea);
                 var h = Layout(row, vertical: false, 18);
                 h.childForceExpandWidth = h.childForceExpandHeight = true;
                 for (int j = i; j < Mathf.Min(i + 2, games.Count); j++)
@@ -265,7 +273,7 @@ namespace PlayMates
             foreach (var g in GameCatalog.All)
                 if (n >= g.MinPlayers && n <= g.MaxPlayers) games.Add(g);
             string ids = string.Join(",", games.ConvertAll(g => g.Id));
-            if (ids == v3Ids)
+            if (ids == shownIds)
             {
                 for (int i = 0; i < cards.Count; i++)
                 {
@@ -274,10 +282,84 @@ namespace PlayMates
                 }
                 return;
             }
-            v3Ids = ids;
+            shownIds = ids;
             cards.Clear();
-            for (int c = v3Cards.childCount - 1; c >= 0; c--) Destroy(v3Cards.GetChild(c).gameObject);
+            for (int c = tileArea.childCount - 1; c >= 0; c--) Destroy(tileArea.GetChild(c).gameObject);
             BuildTilesD(games);
+        }
+        // ── Shared bits ───────────────────────────────────────────────────────────────────
+
+        void PlaceHighlight(int n, bool animate)
+        {
+            if (segHighlight == null) return;
+            Vector2 toMin = new Vector2((n - 1) / 4f, 0), toMax = new Vector2(n / 4f, 1);
+            if (segSlide != null) StopCoroutine(segSlide);
+            if (!animate)
+            {
+                segHighlight.anchorMin = toMin; segHighlight.anchorMax = toMax;
+                segHighlight.offsetMin = segHighlight.offsetMax = Vector2.zero;
+                return;
+            }
+            Vector2 fromMin = segHighlight.anchorMin, fromMax = segHighlight.anchorMax;
+            segSlide = StartCoroutine(Ease.Tween(0.32f, k =>
+            {
+                if (segHighlight == null) return;
+                segHighlight.anchorMin = Vector2.LerpUnclamped(fromMin, toMin, k);
+                segHighlight.anchorMax = Vector2.LerpUnclamped(fromMax, toMax, k);
+                segHighlight.offsetMin = segHighlight.offsetMax = Vector2.zero;
+            }, Ease.OutBack));
+        }
+
+        void Hook(Pressable b, GameInfo g, int index, float stagger)
+        {
+            b.Clicked += () => PlayRequested?.Invoke(g, PlayerCount);
+            cards.Add(b);
+            StartCoroutine(PopIn((RectTransform)b.transform, 0.12f + stagger * index));
+        }
+
+        /// <summary>A flat pill sized to its label. anchor is used for anchors and pivot.</summary>
+        static float Pill(RectTransform parent, string text, Color fill, Vector2 anchor, Vector2 pos, float h, float fs, string name)
+        {
+            var rt = UI.Rect(name, parent);
+            rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
+            UI.Chunky(rt, fill, h / 2, 0, "Pill");
+            var t = UI.Text(rt, text, fs, Palette.Ink, TextLook.Plain, "Label");
+            float w = t.GetPreferredValues(text).x + h * 0.9f;
+            rt.sizeDelta = new Vector2(w, h);
+            rt.anchoredPosition = pos;
+            return w;
+        }
+
+        static HorizontalOrVerticalLayoutGroup Layout(RectTransform rt, bool vertical, float spacing)
+        {
+            HorizontalOrVerticalLayoutGroup l = vertical
+                ? rt.GetComponent<VerticalLayoutGroup>() ?? (HorizontalOrVerticalLayoutGroup)rt.gameObject.AddComponent<VerticalLayoutGroup>()
+                : rt.GetComponent<HorizontalLayoutGroup>() ?? (HorizontalOrVerticalLayoutGroup)rt.gameObject.AddComponent<HorizontalLayoutGroup>();
+            l.spacing = spacing;
+            l.childControlWidth = l.childControlHeight = true;
+            l.childForceExpandWidth = true;
+            return l;
+        }
+
+        /// <summary>Full width of the parent, <paramref name="h"/> tall, <paramref name="top"/> from its top.</summary>
+        static void Band(RectTransform rt, float top, float h)
+        {
+            rt.anchorMin = new Vector2(0, 1); rt.anchorMax = new Vector2(1, 1); rt.pivot = new Vector2(0.5f, 1);
+            rt.offsetMin = new Vector2(0, -top - h); rt.offsetMax = new Vector2(0, -top);
+        }
+
+        /// <summary>Across the parent with side insets, <paramref name="h"/> tall, <paramref name="bottom"/> from its bottom.</summary>
+        static void BottomBand(RectTransform rt, float bottom, float h, float side)
+        {
+            rt.anchorMin = new Vector2(0, 0); rt.anchorMax = new Vector2(1, 0); rt.pivot = new Vector2(0.5f, 0);
+            rt.offsetMin = new Vector2(side, bottom); rt.offsetMax = new Vector2(-side, bottom + h);
+        }
+
+        /// <summary>The largest centred square in r (icon painters assume a square box).</summary>
+        static Rect Square(Rect r, float scale = 1f)
+        {
+            float s = Mathf.Min(r.width, r.height) * scale;
+            return new Rect(r.center.x - s / 2, r.center.y - s / 2, s, s);
         }
     }
 }
