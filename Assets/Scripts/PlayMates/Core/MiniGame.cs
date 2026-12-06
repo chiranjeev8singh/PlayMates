@@ -46,6 +46,8 @@ namespace PlayMates
         public virtual float RoundSeconds => -1;
         /// <summary>Appended to the solo best-time key, so a KID or PRO run keeps its own best.</summary>
         public virtual string BestKeySuffix => "";
+        /// <summary>Which team a seat plays for in a team game (2v2), or -1 when everyone plays for themselves.</summary>
+        public virtual int TeamOf(int seat) => -1;
         /// <summary>One short line of round stats for a seat on the results ("92% · best ×7"), or null.</summary>
         public virtual string RoundStatLine(int seat) => null;
         /// <summary>Fun end-of-round awards, each to a different seat where possible ("ON FIRE"), or null.</summary>
@@ -58,7 +60,13 @@ namespace PlayMates
             get
             {
                 if (ScoreTarget <= 0 || FinalScores == null) return false;
-                foreach (int v in FinalScores) if (v >= ScoreTarget) return true;
+                for (int i = 0; i < FinalScores.Length; i++)
+                {
+                    int v = 0;   // a seat's own score, or its team's total in a team game
+                    for (int q = 0; q < FinalScores.Length; q++)
+                        if (q == i || (TeamOf(i) >= 0 && TeamOf(q) == TeamOf(i))) v += FinalScores[q];
+                    if (v >= ScoreTarget) return true;
+                }
                 return false;
             }
         }

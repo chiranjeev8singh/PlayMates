@@ -207,8 +207,37 @@ namespace PlayMates
                 c1.anchorMax = new Vector2(players == 1 ? 0.75f : 0.5f, 1);
                 c1.offsetMin = new Vector2(0, 0);
                 c1.offsetMax = new Vector2(-8, 0);
-                UI.Chunky(c1, Palette.Cream, 28, 0, "Pill");
-                UI.Text(c1, Info.Chip, 30, Palette.Ink, TextLook.Plain, "Label");
+                if (players == 4 && Info.TeamChip != null)
+                {
+                    // Four players: tap the win condition to switch to 2v2 (bottom pair vs top pair).
+                    var teamBtn = UI.Button(c1, null, Palette.Cream, 0, 28, 0, "Button");
+                    var teamLabel = UI.Text(teamBtn.Content, "", 30, Palette.Ink, TextLook.Plain, "Label");
+                    teamLabel.rectTransform.offsetMax = new Vector2(-30, 0);
+                    UI.Shape(teamBtn.Content, (p, r) =>
+                    {
+                        var c = new Vector2(r.xMax - 30, r.center.y);
+                        p.Polygon(new[] { c + new Vector2(-8, 6), c + new Vector2(8, 6), c + new Vector2(0, -6) }, Palette.Muted);
+                    }, "Caret");
+                    void ShowTeams() => teamLabel.text = AppRoot.Instance != null && AppRoot.Instance.Teams ? Info.TeamChip : Info.Chip;
+                    ShowTeams();
+                    teamBtn.Clicked += () =>
+                    {
+                        var app = AppRoot.Instance;
+                        if (app == null) return;
+                        app.Teams = !app.Teams;
+                        app.ResetSeries();
+                        ShowTeams();
+                        Spring.Pop(c1, 5f);
+                        Haptics.Play(Haptics.Kind.Light);
+                        if (hint != null)
+                            StartCoroutine(ExplainInHint(app.Teams ? "2V2: your teammate's hats count too!" : "Everyone for themselves!", Palette.Ink));
+                    };
+                }
+                else
+                {
+                    UI.Chunky(c1, Palette.Cream, 28, 0, "Pill");
+                    UI.Text(c1, Info.Chip, 30, Palette.Ink, TextLook.Plain, "Label");
+                }
             }
             bool solo = players == 1;   // a series needs rivals
             var c2 = UI.Rect("BestOf", chips);

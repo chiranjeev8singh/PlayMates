@@ -20,10 +20,27 @@ namespace PlayMates
     {
         const float TickLength = 0.1f;
         const int PlayTicks = 600;       // 60s backstop
-        public const int Target = 20;
+        public const int SoloTarget = 20;
+        public const int TeamTarget = 40;   // a team scores about twice as fast (both colours count, two players)
+        /// <summary>The points to win: each player's own score, or in 2v2 the team's.</summary>
+        public int Target => teams ? TeamTarget : SoloTarget;
+        bool teams;
 
         public int[] Scores { get; private set; }
-        protected override int[] HudScores => Scores;
+        /// <summary>What each seat's HUD shows: their own score, or in 2v2 their team's total.</summary>
+        int[] shown;
+        protected override int[] HudScores => teams ? shown : Scores;
+
+        public override int TeamOf(int seat) => teams ? (seat < 2 ? 0 : 1) : -1;   // bottom pair vs top pair
+        int TeamScore(int seat)
+        {
+            int t = TeamOf(seat), sum = 0;
+            for (int q = 0; q < PlayerCount; q++) if (TeamOf(q) == t) sum += Scores[q];
+            return sum;
+        }
+        /// <summary>The score that counts for winning: your own, or your team's in 2v2.</summary>
+        int RaceScore(int seat) => teams ? TeamScore(seat) : Scores[seat];
+        int ShownScore(int seat) => teams ? (shown[seat] = TeamScore(seat)) : Scores[seat];
         public override int ScoreTarget => Target;
         public HoleView[][] Boards { get; private set; }   // [player][hole]
         public int TicksLeft = PlayTicks;
@@ -56,7 +73,7 @@ namespace PlayMates
         /// <summary>Points for this seat: a KID never loses points.</summary>
         int PointsFor(int player, Icons.Critter k, int team)
         {
-            int pts = Points(k, team, player);
+            int pts = PointsFor2(k, team, player);
             return levels[player] == SeatLevels.Kid && pts < 0 ? 0 : pts;
         }
 
@@ -78,7 +95,7 @@ namespace PlayMates
             int target = -1, ties = 0;
             for (int q = 0; q < PlayerCount; q++)
             {
-                if (q == from) continue;
+                if (q == from || (teams && TeamOf(q) == TeamOf(from))) continue;
                 if (target < 0 || Scores[q] > Scores[target]) { target = q; ties = 1; }
                 else if (Scores[q] == Scores[target] && Random.Range(0, ++ties) == 0) target = q;
             }
@@ -203,6 +220,9 @@ namespace PlayMates
         };
         static readonly Vector2 HoleHalf = new Vector2(0.135f, 0.13f);
 
+        int PointsFor2(Icons.Critter k, int team, int player) =>
+            teams && k == Icons.Critter.Mole && team >= 0 && TeamOf(team) == TeamOf(player) ? 1 : Points(k, team, player);
+
         public static int Points(Icons.Critter k, int team, int player) => k switch
         {
             Icons.Critter.Golden => 3,
@@ -220,6 +240,8 @@ namespace PlayMates
             if (Scores == null)
             {
                 Scores = new int[PlayerCount];
+                shown = new int[PlayerCount];
+                teams = PlayerCount == 4 && AppRoot.Instance != null && AppRoot.Instance.Teams;
                 streaks = new int[PlayerCount];
                 taps = new int[PlayerCount]; good = new int[PlayerCount]; bad = new int[PlayerCount];
                 bombsHit = new int[PlayerCount]; golds = new int[PlayerCount]; bestStreak = new int[PlayerCount];
@@ -289,8 +311,8 @@ namespace PlayMates
             for (int i = 0; i < PlayerCount; i++)
             {
                 if (timerChanged) headers[i].SetTimer(secs.ToString(), hurry);
-                headers[i].SetScore(Scores[i]);
-                if (!Done) headers[i].SetToGo(Target - Scores[i]);
+                headers[i].SetScore(ShownScore(i));
+                if (!Done) headers[i].SetToGo(Target - RaceScore(i));
             }
             if (hurry && secs != lastSecond && secs > 0) Sfx.Play(Sfx.Id.Tick, 1f, 1.2f, 0f);
             lastSecond = secs;
@@ -317,7 +339,7 @@ namespace PlayMates
             // speed-up hardly ever showed; tied to the leader too, every round builds to its finish.
             float clockRamp = 1f - (float)TicksLeft / PlayTicks;
             int lead = 0;
-            foreach (int s in Scores) lead = Mathf.Max(lead, s);
+            for (int s = 0; s < PlayerCount; s++) lead = Mathf.Max(lead, RaceScore(s));
             float progress = Mathf.Max(clockRamp, Mathf.Clamp01((float)lead / Target));
             lastProgress = progress;
 
@@ -383,8 +405,8 @@ namespace PlayMates
 
         bool AnyAtTarget()
         {
-            foreach (int s in Scores)
-                if (s >= Target) return true;
+            for (int s = 0; s < PlayerCount; s++)
+                if (RaceScore(s) >= Target) return true;
             return false;
         }
 
@@ -507,7 +529,8 @@ namespace PlayMates
             if (hv.Kind == Icons.Critter.Golden) golds[player]++;
             SetStreak(player, pts > 0 ? streaks[player] + 1 : 0);
             hv.Whack();
-            headers[player].SetScore(Scores[player]);
+            for (int q = 0; q < PlayerCount; q++)
+                if (q == player || (teams && TeamOf(q) == TeamOf(player))) headers[q].SetScore(ShownScore(q));
             var at = hv.CritterRect;
             var zone = Zones[player];
             var local = (Vector2)zone.InverseTransformPoint(hv.Rect.position) + new Vector2(0, hv.Rect.rect.height * 0.15f);
@@ -587,7 +610,7 @@ namespace PlayMates
 
             // First to the target wins on the tap that gets there, not at the next 0.1 s tick
             // (where a second player could still catch up or overtake inside the same tick).
-            if (Scores[player] >= Target) End();
+            if (RaceScore(player) >= Target) End();
         }
     }
 }

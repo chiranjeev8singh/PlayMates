@@ -29,6 +29,12 @@ namespace PlayMates
             get => Mathf.Clamp(PlayerPrefs.GetInt("pm.bestof", 1), 1, 5);
             set => PlayerPrefs.SetInt("pm.bestof", value);
         }
+        /// <summary>2v2 with four players (in games that have teams): the bottom pair against the top pair.</summary>
+        public bool Teams
+        {
+            get => PlayerPrefs.GetInt("pm.teams", 0) == 1;
+            set => PlayerPrefs.SetInt("pm.teams", value ? 1 : 0);
+        }
         /// <summary>Rounds won in the current series, per player. Reset when PLAY starts a new series.</summary>
         public int[] SeriesWins { get; private set; } = new int[4];
         public void ResetSeries() => SeriesWins = new int[4];

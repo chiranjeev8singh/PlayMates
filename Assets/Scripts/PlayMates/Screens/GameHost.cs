@@ -163,6 +163,18 @@ namespace PlayMates
         /// <summary>Who won the round: a player index, or -1 for a tie (or a solo round that ran out of time).</summary>
         int WinnerOf(int[] scores)
         {
+            if (Game != null && Game.TeamOf(0) >= 0)
+            {
+                // 2v2: the team with more points; the winner shown is that team's top scorer.
+                var tot = TeamTotals(scores, t => Game.TeamOf(t));
+                int a = Game.TeamOf(0), w = -1;
+                bool tie = true;
+                for (int i = 0; i < scores.Length; i++) if (tot[i] != tot[0]) tie = false;
+                if (tie) return -1;
+                for (int i = 0; i < scores.Length; i++)
+                    if (w < 0 || tot[i] > tot[w] || (tot[i] == tot[w] && scores[i] > scores[w])) w = i;
+                return w;
+            }
             int n = scores.Length, best = int.MinValue, at = -1, ties = 0;
             for (int i = 0; i < n; i++)
             {
@@ -171,6 +183,16 @@ namespace PlayMates
             }
             if (n == 1) return Game != null && Game.ReachedTarget ? 0 : -1;
             return ties == 1 ? at : -1;
+        }
+
+        /// <summary>Each seat's team total (or its own score when <paramref name="teamOf"/> gives -1).</summary>
+        static int[] TeamTotals(int[] scores, Func<int, int> teamOf)
+        {
+            var tot = new int[scores.Length];
+            for (int i = 0; i < scores.Length; i++)
+                for (int q = 0; q < scores.Length; q++)
+                    if (q == i || (teamOf(i) >= 0 && teamOf(q) == teamOf(i))) tot[i] += scores[q];
+            return tot;
         }
 
         IEnumerator EndRound(int[] scores)
@@ -183,6 +205,11 @@ namespace PlayMates
             Haptics.Play(Haptics.Kind.Heavy);
             int winner = WinnerOf(scores);
             bool timedOut = !game.ReachedTarget;
+            var teamOf = new int[scores.Length];
+            for (int i = 0; i < scores.Length; i++) teamOf[i] = game.TeamOf(i);
+            bool teamGame = teamOf.Length > 0 && teamOf[0] >= 0;
+            var shownScores = teamGame ? TeamTotals(scores, t => teamOf[t]) : scores;
+            bool OnWinningSide(int i) => i == winner || (teamGame && winner >= 0 && teamOf[i] == teamOf[winner]);
             if (timedOut)
             {
                 Sfx.Play(Sfx.Id.Beep, 1f, 0.8f, 0);
@@ -199,17 +226,27 @@ namespace PlayMates
             if (winner >= 0 && game.Huds != null && game.Huds[winner] != null)
             {
                 var zone = game.ZoneOf(winner);
-                for (int i = 0; i < scores.Length && i < game.Huds.Length; i++) game.Huds[i]?.SetScore(scores[i]);
+                for (int i = 0; i < scores.Length && i < game.Huds.Length; i++) game.Huds[i]?.SetScore(shownScores[i]);
                 game.Huds[winner].Highlight();
                 var pill = game.Huds[winner].ScoreRect;
                 Sfx.Play(Sfx.Id.Golden);
                 // Everyone else: a scrim and a kind word, facing them.
                 int runnerUp = -1;
                 for (int i = 0; i < scores.Length; i++)
-                    if (i != winner && (runnerUp < 0 || scores[i] > scores[runnerUp])) runnerUp = i;
+                    if (!OnWinningSide(i) && (runnerUp < 0 || shownScores[i] > shownScores[runnerUp])) runnerUp = i;
                 for (int i = 0; i < scores.Length; i++)
                 {
                     if (i == winner) continue;
+                    if (OnWinningSide(i))
+                    {
+                        // The winner's teammate: no scrim, a cheer of their own.
+                        var tz = game.ZoneOf(i);
+                        var cheer = UI.Text(tz, "WE WIN!", game.Compact ? 52 : 68, Palette.Cream, TextLook.Outline, "TeamWin");
+                        cheer.rectTransform.localScale = Vector3.zero;
+                        StartCoroutine(Ease.Tween(0.3f, k => { if (cheer) cheer.rectTransform.localScale = Vector3.one * k; }, Ease.OutBack));
+                        continue;
+                    }
+                    if (teamGame) runnerUp = -1;   // a team loses together: "NICE TRY!" for both
                     var z = game.ZoneOf(i);
                     var scrim = UI.Box(z, Palette.A(Palette.Shade, 0.45f), 0, "LoseScrim");
                     scrim.color = new Color(1, 1, 1, 0);   // a tint over the fill: fades the scrim in
@@ -284,7 +321,7 @@ namespace PlayMates
             if (game != null) Destroy(game.gameObject);
             if (Game == game) Game = null;
             fx.Clear();
-            results = BuildResults(scores, winner, raceBest, raceSeconds, bestSuffix, statLines, awards);
+            results = BuildResults(scores, winner, raceBest, raceSeconds, bestSuffix, statLines, awards, teamGame ? teamOf : null);
             wipe.SetAsLastSibling();
             yield return Ease.Tween(0.25f, k => wipeG.color = new Color(1, 1, 1, 1 - k), Ease.Linear);
             Destroy(wipe.gameObject);
@@ -302,14 +339,27 @@ namespace PlayMates
         /// <param name="raceBest">Solo best is the fastest time to the target (Whack-a-Mole).</param>
         /// <param name="raceSeconds">This round's time to the target, or -1 if it ran out of time.</param>
         RectTransform BuildResults(int[] scores, int winner, bool raceBest = false, float raceSeconds = -1f, string bestSuffix = "",
-            string[] statLines = null, (int seat, string title)[] awards = null)
+            string[] statLines = null, (int seat, string title)[] awards = null, int[] teamOf = null)
         {
+            bool teamGame = teamOf != null;
+            bool Mates(int a, int b) => a == b || (teamGame && teamOf[a] == teamOf[b]);
+            var teamTot = teamGame ? TeamTotals(scores, t => teamOf[t]) : scores;
+            // "P1" alone, or the pair in 2v2: "P1 + P2".
+            string SideName(int seat)
+            {
+                if (!teamGame) return PlayerStyle.Name(seat);
+                string s = null;
+                for (int q = 0; q < scores.Length; q++) if (Mates(seat, q)) s = s == null ? PlayerStyle.Name(q) : $"{s} + {PlayerStyle.Name(q)}";
+                return s;
+            }
             string StatOf(int i) => statLines != null && i < statLines.Length ? statLines[i] : null;
             int n = scores.Length;
             var app = AppRoot.Instance;
             bool multi = n > 1;
             if (!multi) winner = -1;   // solo rounds celebrate the score, not a seat
-            if (winner >= 0 && app != null) { app.SessionWins[winner]++; app.SeriesWins[winner]++; }
+            if (winner >= 0 && app != null)
+                for (int i = 0; i < n; i++)
+                    if (Mates(winner, i)) { app.SessionWins[i]++; app.SeriesWins[i]++; }
             int bestOf = app != null ? app.BestOf : 1;
             int need = app != null ? app.WinsNeeded : 1;
             int seriesWinner = -1;
@@ -386,8 +436,8 @@ namespace PlayMates
             Bob.On(hero, 10f, 1.4f, 0f, 4f);
 
             string bannerText = n == 1 ? (newBest ? "NEW BEST!" : "NICE ONE!")
-                              : seriesWinner >= 0 ? $"{PlayerStyle.Name(seriesWinner)} TAKES IT!"
-                              : winner >= 0 ? $"{PlayerStyle.Name(winner)} WINS!" : "IT'S A TIE!";
+                              : seriesWinner >= 0 ? $"{SideName(seriesWinner)} {(teamGame ? "TAKE" : "TAKES")} IT!"
+                              : winner >= 0 ? $"{SideName(winner)} {(teamGame ? "WIN" : "WINS")}!" : "IT'S A TIE!";
             var banner = UI.Text(content, bannerText, 96, winner >= 0 ? Palette.Cream : Palette.Gold, TextLook.Outline, "Banner");
             var brt = banner.rectTransform;
             brt.anchorMin = new Vector2(0, 1);
@@ -438,7 +488,7 @@ namespace PlayMates
                 if (bestOf > 1)
                 {
                     string status;
-                    if (seriesWinner >= 0) status = $"{PlayerStyle.Name(seriesWinner)} WINS THE BEST OF {bestOf}!";
+                    if (seriesWinner >= 0) status = $"{SideName(seriesWinner)} {(teamGame ? "WIN" : "WINS")} THE BEST OF {bestOf}!";
                     else
                     {
                         int lead = 0;
@@ -449,6 +499,15 @@ namespace PlayMates
                     st.rectTransform.TopStrip(44);
                     st.rectTransform.anchoredPosition = new Vector2(0, y);
                     y -= 48;
+                }
+                if (teamGame)
+                {
+                    // The team score: the pair at the bottom against the pair at the top.
+                    int a = teamTot[0], b = teamTot[n - 1];
+                    var ts = UI.Text(content, $"{SideName(0)}  {a} – {b}  {SideName(n - 1)}", 36, Palette.Cream, TextLook.Outline, "TeamScore");
+                    ts.rectTransform.TopStrip(48);
+                    ts.rectTransform.anchoredPosition = new Vector2(0, y);
+                    y -= 52;
                 }
                 y -= 10;
             }
@@ -491,12 +550,14 @@ namespace PlayMates
             {
                 var order = new int[n];
                 for (int i = 0; i < n; i++) order[i] = i;
-                Array.Sort(order, (a, b) => scores[b] != scores[a] ? scores[b].CompareTo(scores[a]) : a.CompareTo(b));
+                // Ranked by team total in 2v2 (teammates share a medal), then by their own score.
+                Array.Sort(order, (a, b) => teamTot[b] != teamTot[a] ? teamTot[b].CompareTo(teamTot[a])
+                                          : scores[b] != scores[a] ? scores[b].CompareTo(scores[a]) : a.CompareTo(b));
                 int rank = 0;
                 for (int pos = 0; pos < n; pos++)
                 {
                     int i = order[pos];
-                    if (pos > 0 && scores[i] < scores[order[pos - 1]]) rank = pos;
+                    if (pos > 0 && (teamGame ? teamTot[i] < teamTot[order[pos - 1]] : scores[i] < scores[order[pos - 1]])) rank = teamGame ? rank + 1 : pos;
                     var row = UI.Rect($"Row{pos}", rows);
                     row.anchorMin = new Vector2(0, 1);
                     row.anchorMax = new Vector2(1, 1);

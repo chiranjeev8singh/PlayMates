@@ -15,6 +15,7 @@ namespace PlayMates
         public bool HasDifficulty = true;           // show the Easy/Normal/Hard picker
         public bool HasSeatLevels;                  // seat chips can be tapped for KID / PRO
         public string Chip;                         // the win condition at a glance: "FIRST TO 20", "10 SECONDS"
+        public string TeamChip;                     // with 4 players, tapping the chip switches to 2v2 (null: no teams)
         public HelpRow[] Help;                      // the how-to-play card's icon rows
         public string HelpFooter;                   // one line under the rows
     }
@@ -43,7 +44,7 @@ namespace PlayMates
         {
             new GameInfo { Id = "whack", Title = "Whack-a-Mole", Subtitle = "Bop the moles in your colour!",
                 Rules = "Only bop moles wearing your colour! Other hats cost points. Gold is +3, bombs are -2. Bop steel helmets twice! First to 20 wins!",
-                Color = Palette.Grass, GameType = typeof(WhackAMoleGame), PaintIcon = Icons.MoleCard, Chip = "FIRST TO 20", HasSeatLevels = true,
+                Color = Palette.Grass, GameType = typeof(WhackAMoleGame), PaintIcon = Icons.MoleCard, Chip = "FIRST TO 20", TeamChip = "2V2 · TO 40", HasSeatLevels = true,
                 Help = new[]
                 {
                     new HelpRow(Icons.MoleCard, "Bop moles wearing YOUR colour: +1"),
