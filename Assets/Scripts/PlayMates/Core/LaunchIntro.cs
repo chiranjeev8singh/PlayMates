@@ -78,6 +78,10 @@ namespace PlayMates
 
         public void Apply()
         {
+            // Fade out at the end. Set here, never inside Paint: changing a graphic's colour while
+            // its mesh is being rebuilt is refused by Unity.
+            float fade = 1 - Ph(Ph(T, 2.0f, 2.5f), 0.55f, 1f);
+            if (!Mathf.Approximately(art.color.a, fade)) art.color = new Color(1, 1, 1, fade);
             art.Redraw();
             float u = ((RectTransform)transform).rect.width;
             float k = Ph(T, 1.45f, 1.85f);
@@ -114,7 +118,6 @@ namespace PlayMates
             float out_ = Ease.InCubic(Ph(exit, 0f, 0.6f));
             for (int i = 0; i < 4; i++) fin[i] *= 1 - out_;
             btn *= 1 + out_ * 6f;
-            art.color = new Color(1, 1, 1, 1 - Ph(exit, 0.55f, 1f));
 
             float s = u * 0.85f;
             p.Rect(r, Palette.Ink);

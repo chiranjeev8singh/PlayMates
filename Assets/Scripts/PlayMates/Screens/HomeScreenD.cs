@@ -14,9 +14,6 @@ namespace PlayMates
     /// </summary>
     public partial class HomeScreen
     {
-        /// <summary>true builds the previous (classic) home in HomeScreen.cs instead. Read when the screen is built.</summary>
-        public static bool Classic = false;
-
         RectTransform tileArea;
         string shownIds;
         RectTransform segHighlight;
