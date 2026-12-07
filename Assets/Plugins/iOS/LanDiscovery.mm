@@ -27,6 +27,7 @@ static void HUOnMain(dispatch_block_t block)
 @property (nonatomic, strong) NSNetServiceBrowser *browser;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNetService *> *services; // found, by name
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *found;     // resolved, by name
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *failures;     // failed resolves in a row, by name
 @end
 
 @implementation HUDiscovery
@@ -44,6 +45,7 @@ static void HUOnMain(dispatch_block_t block)
     if ((self = [super init])) {
         _services = [NSMutableDictionary dictionary];
         _found = [NSMutableDictionary dictionary];
+        _failures = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -135,6 +137,7 @@ static NSString *HUIPv4(NSArray<NSData *> *addresses)
         [s stop];
     }
     [self.services removeAllObjects];
+    [self.failures removeAllObjects];
     @synchronized (self.found) { [self.found removeAllObjects]; }
 }
 
@@ -163,6 +166,7 @@ static NSString *HUIPv4(NSArray<NSData *> *addresses)
     NSNetService *old = self.services[service.name];
     if (old) { old.delegate = nil; [old stopMonitoring]; [old stop]; }
     self.services[service.name] = service;
+    [self.failures removeObjectForKey:service.name];
     service.delegate = self;
     [service resolveWithTimeout:5.0];
 }
@@ -172,6 +176,7 @@ static NSString *HUIPv4(NSArray<NSData *> *addresses)
     NSNetService *s = self.services[service.name];
     if (s) { s.delegate = nil; [s stopMonitoring]; [s stop]; }
     [self.services removeObjectForKey:service.name];
+    [self.failures removeObjectForKey:service.name];
     @synchronized (self.found) { [self.found removeObjectForKey:service.name]; }
 }
 
@@ -184,6 +189,8 @@ static NSString *HUIPv4(NSArray<NSData *> *addresses)
 
 - (void)netServiceDidResolveAddress:(NSNetService *)sender
 {
+    if (self.services[sender.name] != sender) return;
+    [self.failures removeObjectForKey:sender.name];
     [self record:sender];
     // Keep watching the TXT so the player count stays fresh.
     [sender startMonitoring];
@@ -191,8 +198,18 @@ static NSString *HUIPv4(NSArray<NSData *> *addresses)
 
 - (void)netService:(NSNetService *)sender didNotResolve:(NSDictionary<NSString *, NSNumber *> *)errorDict
 {
-    if (self.services[sender.name] == sender) [self.services removeObjectForKey:sender.name];
-    sender.delegate = nil;
+    // A busy Wi-Fi or the first-launch Local Network prompt can make a resolve fail. The browser won't
+    // report this service again unless it's lost and re-found, so keep it and try again, backing off
+    // 1, 2, 4, 8, 16, then every 30 s. Only didRemoveService (or browseStop) forgets it.
+    if (self.services[sender.name] != sender) return;
+    NSString *name = sender.name;
+    int fails = self.failures[name].intValue + 1;
+    self.failures[name] = @(fails);
+    double delay = MIN(30.0, (double)(1 << MIN(fails - 1, 5)));
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!self.browser || self.services[name] != sender) return;   // stopped, lost or replaced meanwhile
+        [sender resolveWithTimeout:5.0];
+    });
 }
 
 - (void)netService:(NSNetService *)sender didUpdateTXTRecordData:(NSData *)data
