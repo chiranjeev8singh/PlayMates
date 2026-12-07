@@ -188,28 +188,64 @@ namespace PlayMates.Net.Tests
             Assert.AreEqual("update", r.Reason);
         }
 
+        // A raw client against a real HostSession: the host's own refuse-then-close path, nothing faked.
+        // Returns the refusal reason the client heard; asserts the host hung up and the seat stayed free.
+        string RefusedByRealHost(HostSession host, byte[] hello)
+        {
+            int port = host.Start();
+            var task = NetClient.Connect(IPAddress.Loopback, port, 3.0);
+            Assert.IsTrue(task.Wait(3000));
+            _client = task.Result;
+            Assert.IsNotNull(_client);
+            _client.Send(hello);
+
+            NetReader back = null;
+            Assert.IsTrue(WaitFor(() => { host.Pump(NetClock.Now); return _client.TryReceive(out back); }), "no reply from the host");
+            Assert.AreEqual(Msg.Refuse, back.Type);
+            string reason = Refuse.Read(back).Reason;
+            // The test never closes _client: going dead proves the host hung up.
+            Assert.IsTrue(WaitFor(() => { host.Pump(NetClock.Now); return !_client.Alive; }, 2.5), "host never hung up");
+            Assert.IsNull(host.Links[1], "a refused joiner holds no seat");
+            Assert.AreEqual(HostLobby.Empty, host.Lobby.Seats[1].State);
+            return reason;
+        }
+
         [Test]
         public void Version_mismatch_refused()
         {
-            Connect();
-            var lobby = new HostLobby("Host");
-            _client.Send(Frame<Hello>(Msg.Hello, w => new Hello { Proto = 99, Name = "Old", AppVersion = "0.9" }.Write(w)));
+            var host = new HostSession("Host");
+            try
+            {
+                var hello = Frames.Hello(new Hello { Proto = 99, Name = "Old", AppVersion = "0.9" });
+                Assert.AreEqual("update", RefusedByRealHost(host, hello));
+            }
+            finally { host.Stop(); }
+        }
 
-            // The host's side, as the session runs it: read the Hello, admit or refuse, then close.
-            NetReader got = null;
-            Assert.IsTrue(WaitFor(() => _hostSide.TryReceive(out got)), "no Hello");
-            Assert.AreEqual(Msg.Hello, got.Type);
-            bool ok = lobby.Admit(Hello.Read(got), out _, out var refuse);
-            Assert.IsFalse(ok);
-            _hostSide.Send(Frames.Refuse(refuse));
-            _hostSide.Close();
+        [Test]
+        public void Version_mismatch_refused_even_if_the_rest_of_hello_is_different()
+        {
+            var host = new HostSession("Host");
+            try
+            {
+                // A future Hello: Proto first, then bytes this version can't parse (a 0xFFFF string length).
+                var hello = Frames.Make(Msg.Hello, w => { w.Int(99); w.Byte(0xFF); w.Byte(0xFF); w.Byte(0x7F); });
+                Assert.AreEqual("update", RefusedByRealHost(host, hello));
+            }
+            finally { host.Stop(); }
+        }
 
-            NetReader back = null;
-            Assert.IsTrue(WaitFor(() => _client.TryReceive(out back)), "no reply");
-            Assert.AreEqual(Msg.Refuse, back.Type);
-            Assert.AreEqual("update", Refuse.Read(back).Reason);
-            Assert.IsTrue(WaitFor(() => !_client.Alive, 2.5), "host never hung up");
-            Assert.AreEqual(HostLobby.Empty, lobby.Seats[1].State);
+        [Test]
+        public void Real_host_refuses_join_while_round_running()
+        {
+            var host = new HostSession("Host");
+            try
+            {
+                host.Lobby.InRound = true;
+                var hello = Frames.Hello(new Hello { Proto = NetProtocol.Version, Name = "Late", AppVersion = "1" });
+                Assert.AreEqual("inround", RefusedByRealHost(host, hello));
+            }
+            finally { host.Stop(); }
         }
 
         [Test]

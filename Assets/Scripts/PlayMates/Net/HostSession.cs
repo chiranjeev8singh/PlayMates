@@ -152,8 +152,14 @@ namespace PlayMates.Net
 
         void Greet(NetLink l, NetReader m)
         {
+            // Proto comes first and is checked before anything else is parsed, so a joiner on another
+            // version hears "update" even if the rest of its Hello looks different.
             Hello hello;
-            try { hello = Hello.Read(m); }
+            try
+            {
+                hello = new Hello { Proto = m.Int() };
+                if (hello.Proto == NetProtocol.Version) { hello.Name = m.Str(); hello.AppVersion = m.Str(); }
+            }
             catch (System.IO.InvalidDataException) { l.Close(); return; }
 
             if (!Lobby.Admit(hello, out var welcome, out var refuse))
