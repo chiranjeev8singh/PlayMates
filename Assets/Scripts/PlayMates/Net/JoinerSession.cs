@@ -89,7 +89,8 @@ namespace PlayMates.Net
             if (Current != Phase.Waiting && Current != Phase.In) return;
 
             var l = Link;
-            while (l.TryReceive(out var m) && Link == l)
+            // Stop as soon as the session ends (a Refuse, or a handler that leaves): later frames are stale.
+            while ((Current == Phase.Waiting || Current == Phase.In) && l.TryReceive(out var m))
             {
                 try { Handle(m, now); }
                 catch (System.IO.InvalidDataException) { Finish(Lost); return; }

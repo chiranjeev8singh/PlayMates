@@ -167,12 +167,14 @@ namespace PlayMates
         {
             Shutdown();
             Joiner = new JoinerSession(MyName, Application.version);
-            Joiner.LobbyChanged += () => LobbyChanged?.Invoke();
+            Joiner.LobbyChanged += OnJoinerLobbyChanged;
             Joiner.Ended += OnJoinerEnded;
             Joiner.Message += JoinerMessage;
             Current = Role.Joiner;
             Joiner.Connect(ip, firstPort, lastPort);
         }
+
+        void OnJoinerLobbyChanged() => LobbyChanged?.Invoke();
 
         /// <summary>Joiner: asks for a handicap for this phone's seat. Host: sets its own.</summary>
         public void SetMyLevel(byte level)
@@ -237,6 +239,8 @@ namespace PlayMates
                 var j = Joiner;
                 Joiner = null;
                 j.Ended -= OnJoinerEnded;
+                j.LobbyChanged -= OnJoinerLobbyChanged;
+                j.Message -= JoinerMessage;
                 j.Leave();
             }
             if (Host != null)
