@@ -5,9 +5,15 @@ namespace PlayMates.Net
 
     static class Arr
     {
+        static void Count(int n)
+        {
+            if (n > 255) throw new System.ArgumentException("Array too long (max 255)");
+        }
+
         public static void Shorts(NetWriter w, short[] a)
         {
             a = a ?? new short[0];
+            Count(a.Length);
             w.Byte((byte)a.Length);
             foreach (var v in a) w.Short(v);
         }
@@ -22,6 +28,7 @@ namespace PlayMates.Net
         public static void Bytes(NetWriter w, byte[] a)
         {
             a = a ?? new byte[0];
+            Count(a.Length);
             w.Byte((byte)a.Length);
             foreach (var v in a) w.Byte(v);
         }
@@ -36,6 +43,7 @@ namespace PlayMates.Net
         public static void Strs(NetWriter w, string[] a)
         {
             a = a ?? new string[0];
+            Count(a.Length);
             w.Byte((byte)a.Length);
             foreach (var v in a) w.Str(v);
         }

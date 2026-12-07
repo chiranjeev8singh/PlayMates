@@ -148,5 +148,14 @@ namespace PlayMates.Net.Tests
             fr.Feed(hdr, 4);
             Assert.Throws<InvalidDataException>(() => fr.TryNext(out _));
         }
+
+        [Test]
+        public void Oversized_arrays_throw_instead_of_wrapping()
+        {
+            Assert.Throws<System.ArgumentException>(() => new Hud { Scores = new short[256] }.Write(new NetWriter()));
+            Assert.Throws<System.ArgumentException>(() => new RoundEnd { StatLines = new string[256] }.Write(new NetWriter()));
+            Assert.Throws<System.ArgumentException>(() => new RoundEnd { AwardTitles = new string[256] }.Write(new NetWriter()));
+            Assert.Throws<System.ArgumentException>(() => new RoundEnd { AwardSeats = new byte[256] }.Write(new NetWriter()));
+        }
     }
 }
