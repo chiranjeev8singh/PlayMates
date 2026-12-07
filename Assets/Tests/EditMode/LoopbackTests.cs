@@ -145,10 +145,173 @@ namespace PlayMates.Net.Tests
             Assert.LessOrEqual(t, 1.0);
         }
 
-        [Test, Ignore("enabled in Task 6")]
+        // ── Session (Task 6a) ────────────────────────────────────────────────────────
+
+        [Test]
+        public void Lobby_assigns_lowest_free_seat()
+        {
+            var lobby = new HostLobby("Host");
+            Assert.AreEqual(1, lobby.Join("A"));
+            Assert.AreEqual(2, lobby.Join("B"));
+            lobby.Leave(1);
+            Assert.AreEqual(1, lobby.Join("C"));
+            Assert.AreEqual("C", lobby.Seats[1].Name);
+            Assert.AreEqual(HostLobby.Human, lobby.Seats[0].State, "the host sits in seat 0");
+            Assert.IsNull(lobby.Reason);
+        }
+
+        [Test]
         public void Refuses_join_while_round_running()
         {
-            // Session-level rule (HostLobby, Task 6).
+            var lobby = new HostLobby("Host");
+            lobby.InRound = true;
+            Assert.AreEqual(-1, lobby.Join("A"));
+            Assert.AreEqual("inround", lobby.Reason);
+
+            var ok = lobby.Admit(new Hello { Proto = NetProtocol.Version, Name = "A" }, out _, out var r);
+            Assert.IsFalse(ok);
+            Assert.AreEqual("inround", r.Reason);
+            Assert.AreEqual(HostLobby.Empty, lobby.Seats[1].State, "a refusal leaves the lobby alone");
+        }
+
+        [Test]
+        public void Refusal_order_is_update_then_inround_then_full()
+        {
+            var lobby = new HostLobby("Host");
+            lobby.Join("A"); lobby.Join("B"); lobby.Join("C");
+            Assert.AreEqual(-1, lobby.Join("D"));
+            Assert.AreEqual("full", lobby.Reason);
+            lobby.InRound = true;
+            Assert.IsFalse(lobby.Admit(new Hello { Proto = NetProtocol.Version, Name = "D" }, out _, out var r));
+            Assert.AreEqual("inround", r.Reason);
+            Assert.IsFalse(lobby.Admit(new Hello { Proto = 99, Name = "D" }, out _, out r));
+            Assert.AreEqual("update", r.Reason);
+        }
+
+        [Test]
+        public void Version_mismatch_refused()
+        {
+            Connect();
+            var lobby = new HostLobby("Host");
+            _client.Send(Frame<Hello>(Msg.Hello, w => new Hello { Proto = 99, Name = "Old", AppVersion = "0.9" }.Write(w)));
+
+            // The host's side, as the session runs it: read the Hello, admit or refuse, then close.
+            NetReader got = null;
+            Assert.IsTrue(WaitFor(() => _hostSide.TryReceive(out got)), "no Hello");
+            Assert.AreEqual(Msg.Hello, got.Type);
+            bool ok = lobby.Admit(Hello.Read(got), out _, out var refuse);
+            Assert.IsFalse(ok);
+            _hostSide.Send(Frames.Refuse(refuse));
+            _hostSide.Close();
+
+            NetReader back = null;
+            Assert.IsTrue(WaitFor(() => _client.TryReceive(out back)), "no reply");
+            Assert.AreEqual(Msg.Refuse, back.Type);
+            Assert.AreEqual("update", Refuse.Read(back).Reason);
+            Assert.IsTrue(WaitFor(() => !_client.Alive, 2.5), "host never hung up");
+            Assert.AreEqual(HostLobby.Empty, lobby.Seats[1].State);
+        }
+
+        [Test]
+        public void Joiners_get_the_lobby_and_see_each_other_arrive()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null, b = null;
+            try
+            {
+                int port = host.Start();
+                int hostChanges = 0;
+                host.LobbyChanged += () => hostChanges++;
+
+                a = new JoinerSession("Ann", "1");
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Seat == 1 && a.HasLobby && a.Lobby.Seats[1].Name == "Ann", a), "Ann never got her lobby");
+                Assert.AreEqual(JoinerSession.Phase.In, a.Current);
+                Assert.AreEqual("Host", a.Lobby.Seats[0].Name);
+                Assert.AreEqual(HostLobby.Empty, a.Lobby.Seats[2].State);
+
+                b = new JoinerSession(" Bo;b= ", "1");
+                b.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Lobby.Seats[2].State == HostLobby.Human && b.Seat == 2, a, b), "Ann never saw Bob arrive");
+                Assert.AreEqual("Bob", a.Lobby.Seats[2].Name, "the host cleans names");
+                Assert.IsNotNull(host.Links[1]); Assert.IsNotNull(host.Links[2]); Assert.IsNull(host.Links[3]);
+                Assert.Greater(hostChanges, 1);
+
+                // Host-side lobby edits reach everyone.
+                host.AddBot();
+                host.SetDifficulty(2);
+                Assert.IsTrue(Pump(host, () => b.Lobby.Seats[3].State == HostLobby.Bot && b.Lobby.Difficulty == 2, a, b), "bot never showed");
+
+                // A joiner's own level goes up and comes back.
+                a.SetLevel(1);
+                Assert.IsTrue(Pump(host, () => b.Lobby.Seats[1].Level == 1, a, b), "level never came back");
+
+                // Clocks: both ends learn the round trip.
+                Assert.IsTrue(Pump(host, () => a.Link.Clock.Rtt > 0 && host.Links[1].Clock.Rtt > 0, a, b), "no RTT");
+
+                // Ann leaves: her seat frees and Bob hears about it.
+                int left = -1;
+                host.SeatLeft += s => left = s;
+                a.Leave();
+                Assert.IsTrue(Pump(host, () => b.Lobby.Seats[1].State == HostLobby.Empty, b), "Bob never saw Ann go");
+                Assert.AreEqual(1, left);
+                Assert.IsNull(host.Links[1]);
+            }
+            finally
+            {
+                a?.Leave(); b?.Leave(); host.Stop();
+            }
+        }
+
+        [Test]
+        public void Host_gone_ends_the_joiner()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                string ended = null;
+                a.Ended += why => ended = why;
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Current == JoinerSession.Phase.In, a));
+                host.Stop();
+                Assert.IsTrue(WaitFor(() => { a.Pump(NetClock.Now); return ended != null; }, 3.0), "joiner never noticed");
+                Assert.AreEqual(JoinerSession.Lost, ended);
+            }
+            finally { a?.Leave(); host.Stop(); }
+        }
+
+        [Test]
+        public void Joiner_refused_when_full_hears_why()
+        {
+            var host = new HostSession("Host");
+            JoinerSession d = null;
+            try
+            {
+                int port = host.Start();
+                host.AddBot(); host.AddBot(); host.AddBot();
+                d = new JoinerSession("Dee", "1");
+                string ended = null;
+                d.Ended += why => ended = why;
+                d.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => ended != null, d), "never refused");
+                Assert.AreEqual("full", ended);
+                Assert.AreEqual(JoinerSession.Phase.Over, d.Current);
+            }
+            finally { d?.Leave(); host.Stop(); }
+        }
+
+        static bool Pump(HostSession host, Func<bool> cond, params JoinerSession[] joiners)
+        {
+            return WaitFor(() =>
+            {
+                double now = NetClock.Now;
+                host.Pump(now);
+                foreach (var j in joiners) j.Pump(now);
+                return cond();
+            }, 3.0);
         }
     }
 }

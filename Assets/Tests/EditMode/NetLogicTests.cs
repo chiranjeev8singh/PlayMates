@@ -186,5 +186,111 @@ namespace PlayMates.Net.Tests
             Assert.AreEqual(0, FoundGame.Parse("[").Count);
             Assert.AreEqual(0, FoundGame.Parse("[]").Count);
         }
+
+        // ── Session names and the host relay (Task 6a) ──────────────────────────────────
+
+        [Test]
+        public void Names_are_trimmed_cleaned_and_capped()
+        {
+            Assert.AreEqual("Dad", NetNames.Clean("  Dad  "));
+            Assert.AreEqual("abc", NetNames.Clean("a;b=c"));
+            Assert.AreEqual("Player", NetNames.Clean("  ;= "));
+            Assert.AreEqual("Player", NetNames.Clean(null));
+            Assert.AreEqual("ABCDEFGHIJKLMNOP", NetNames.Clean("ABCDEFGHIJKLMNOPQRS"));
+            // 20 emoji: capped at 16 whole characters, never half a surrogate pair.
+            string emoji = string.Concat(System.Linq.Enumerable.Repeat("\U0001F600", 20));
+            string c = NetNames.Clean(emoji);
+            Assert.AreEqual(32, c.Length);
+            Assert.IsFalse(char.IsHighSurrogate(c[c.Length - 1]));
+        }
+
+        [Test]
+        public void Service_name_fits_bonjour()
+        {
+            Assert.AreEqual("Dad's game", NetNames.ServiceName("Dad"));
+            string emoji = NetNames.Clean(string.Concat(System.Linq.Enumerable.Repeat("\U0001F600", 16)));
+            string svc = NetNames.ServiceName(emoji);
+            Assert.LessOrEqual(System.Text.Encoding.UTF8.GetByteCount(svc), 63);
+            Assert.IsTrue(svc.EndsWith("'s game"));
+            Assert.IsFalse(svc.Contains("\uFFFD"));
+            Assert.AreEqual("players=2/4;v=" + NetProtocol.Version + ";n=Dad", NetNames.Txt(2, "Dad"));
+        }
+
+        sealed class Sent
+        {
+            public readonly System.Collections.Generic.List<(int seat, NetReader m)> All = new System.Collections.Generic.List<(int, NetReader)>();
+            public void Add(int seat, byte[] frame) => All.Add((seat, new NetReader(frame)));
+        }
+
+        static Hud MakeHud(short a, short b, short secs) =>
+            new Hud { Scores = new[] { a, b }, Secs = secs, Hurry = false, Streak = 0, Leader = -1 };
+
+        [Test]
+        public void Relay_sends_board_events_to_that_seat_only()
+        {
+            var sent = new Sent();
+            var relay = new SeatRelay(s => s == 1 || s == 2, sent.Add);
+            relay.Pop(0, 4, 0, -1, 12);          // the host's own board: nothing to send
+            relay.Pop(1, 4, 3, -1, 12);
+            relay.Duck(1, 4, true);
+            relay.Dent(2, 5);
+            relay.Whack(2, 5, 3, 1, 3);
+            relay.Miss(1, 0);
+            Assert.AreEqual(5, sent.All.Count);
+            Assert.AreEqual(1, sent.All[0].seat);
+            var pop = Board.Read(sent.All[0].m);
+            Assert.AreEqual(Msg.Board, sent.All[0].m.Type);
+            Assert.AreEqual(BoardOp.Pop, pop.Op); Assert.AreEqual(4, pop.Hole); Assert.AreEqual(3, pop.Kind);
+            Assert.AreEqual(-1, pop.Team); Assert.AreEqual(12, pop.Ticks);
+            var duck = Board.Read(sent.All[1].m);
+            Assert.AreEqual(BoardOp.Duck, duck.Op); Assert.IsTrue(duck.Grace);
+            Assert.AreEqual(BoardOp.Dent, Board.Read(sent.All[2].m).Op);
+            var whack = Board.Read(sent.All[3].m);
+            Assert.AreEqual(2, sent.All[3].seat);
+            Assert.AreEqual(BoardOp.Whack, whack.Op); Assert.AreEqual(3, whack.Points); Assert.AreEqual(1, whack.Team);
+            Assert.AreEqual(BoardOp.Miss, Board.Read(sent.All[4].m).Op);
+        }
+
+        [Test]
+        public void Relay_sends_a_bomb_to_both_remote_ends()
+        {
+            var sent = new Sent();
+            var relay = new SeatRelay(s => s == 1 || s == 2, sent.Add);
+            relay.Bomb(1, 2);
+            relay.Bomb(0, 1);
+            Assert.AreEqual(3, sent.All.Count);
+            Assert.AreEqual(1, sent.All[0].seat); Assert.AreEqual(2, sent.All[1].seat);
+            Assert.AreEqual(1, sent.All[2].seat);
+            var b = Bomb.Read(sent.All[2].m);
+            Assert.AreEqual(Msg.Bomb, sent.All[2].m.Type);
+            Assert.AreEqual(0, b.From); Assert.AreEqual(1, b.To);
+        }
+
+        [Test]
+        public void Relay_throttles_hud_but_never_loses_the_last_one()
+        {
+            var sent = new Sent();
+            var relay = new SeatRelay(s => s == 1, sent.Add);
+            relay.Hud(0, MakeHud(1, 0, 60), 10.0);       // local seat: never sent
+            relay.Hud(1, MakeHud(1, 0, 60), 10.0);
+            Assert.AreEqual(1, sent.All.Count);
+            relay.Hud(1, MakeHud(1, 0, 60), 10.2);       // same content (fresh array): skipped
+            Assert.AreEqual(1, sent.All.Count);
+            relay.Hud(1, MakeHud(2, 0, 60), 10.25);      // changed: sent
+            Assert.AreEqual(2, sent.All.Count);
+            relay.Hud(1, MakeHud(3, 0, 60), 10.28);      // changed again too soon: held
+            relay.Hud(1, MakeHud(4, 0, 60), 10.30);
+            Assert.AreEqual(2, sent.All.Count);
+            relay.Flush(10.32);                           // still too soon
+            Assert.AreEqual(2, sent.All.Count);
+            relay.Flush(10.36);                           // the held one goes, newest content
+            Assert.AreEqual(3, sent.All.Count);
+            Assert.AreEqual(Msg.Hud, sent.All[2].m.Type);
+            Assert.AreEqual(4, Hud.Read(sent.All[2].m).Scores[0]);
+            relay.Flush(10.6);                            // nothing left
+            Assert.AreEqual(3, sent.All.Count);
+            relay.Hud(1, MakeHud(4, 0, 59), 10.7);       // the clock moving is a change
+            Assert.AreEqual(4, sent.All.Count);
+        }
     }
 }

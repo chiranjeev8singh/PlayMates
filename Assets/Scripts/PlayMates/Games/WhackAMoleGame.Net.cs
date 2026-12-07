@@ -146,6 +146,9 @@ namespace PlayMates
             return lines;
         }
 
+        /// <summary>A seat's current streak, for the Wi-Fi Hud.</summary>
+        public int StreakOf(int seat) => streaks != null && seat >= 0 && seat < streaks.Length ? streaks[seat] : 0;
+
         /// <summary>The round's awards, for sending to the joiners.</summary>
         public (int seat, string title)[] Awards() => RoundAwards;
 

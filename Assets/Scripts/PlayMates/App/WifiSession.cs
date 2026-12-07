@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
+using PlayMates.Net;
+using UnityEngine;
+
+namespace PlayMates
+{
+    /// <summary>
+    /// The Wi-Fi game this phone is in, as host or joiner. Owns the network (a <see cref="HostSession"/>
+    /// or a <see cref="JoinerSession"/>, plus Bonjour), pumps it every frame, and tells the screens about
+    /// the lobby and any trouble in friendly words. Lives on the AppRoot object.
+    /// Rounds (start, pause, results, after-round choices) are added on top of this in Task 6b.
+    /// </summary>
+    public partial class WifiSession : MonoBehaviour
+    {
+        /// <summary>The app's session (the first one made; a loopback test joiner never takes it).</summary>
+        public static WifiSession I { get; private set; }
+
+        public enum Role { None, Host, Joiner }
+        public Role Current { get; private set; }
+
+        /// <summary>Editor-only test aid: a second session in the same Play mode acting as another phone.
+        /// It builds its own puppet game rather than going through AppRoot's screens. Off in builds.</summary>
+        [SerializeField] bool loopbackJoiner;
+        public bool Headless
+        {
+            get => loopbackJoiner;
+            set { loopbackJoiner = value; if (value && I == this) I = null; }
+        }
+
+        /// <summary>A name to use instead of the saved one (the loopback joiner's).</summary>
+        [NonSerialized] public string NameOverride;
+
+        const string NamePref = "hu.name";
+
+        /// <summary>This player's name, cleaned (PlayerPrefs <c>hu.name</c>).</summary>
+        public string MyName
+        {
+            get => NetNames.Clean(NameOverride ?? PlayerPrefs.GetString(NamePref, ""));
+            set { PlayerPrefs.SetString(NamePref, NetNames.Clean(value)); PlayerPrefs.Save(); }
+        }
+
+        /// <summary>Host side (null unless hosting): the lobby, the per-seat links, the relay's send.</summary>
+        public HostSession Host { get; private set; }
+        /// <summary>Joiner side (null unless joining): the host's link, this phone's seat.</summary>
+        public JoinerSession Joiner { get; private set; }
+
+        /// <summary>The host's live lobby (null unless hosting).</summary>
+        public HostLobby HostLobby => Host?.Lobby;
+        /// <summary>Host: each seat's link (index = seat; null for local, bots and empty seats).</summary>
+        public NetLink[] Links => Host?.Links;
+        /// <summary>Joiner: the link to the host.</summary>
+        public NetLink HostLink => Joiner?.Link;
+
+        /// <summary>The lobby as everyone sees it; false before a joiner has heard it.</summary>
+        public bool TryGetLobby(out Lobby lobby)
+        {
+            lobby = default;
+            if (Host != null) { lobby = Host.Lobby.ToMessage(); return true; }
+            if (Joiner != null && Joiner.HasLobby) { lobby = Joiner.Lobby; return true; }
+            return false;
+        }
+
+        /// <summary>This phone's seat: 0 when hosting, the welcomed seat when joining, else -1.</summary>
+        public int MySeat => Host != null ? 0 : Joiner != null ? Joiner.Seat : -1;
+        /// <summary>The code to show while hosting, e.g. "47-12" ("127.0.0.1" with no Wi-Fi).</summary>
+        public string Code { get; private set; }
+        public int Port => Host?.Port ?? 0;
+
+        /// <summary>The lobby changed (also fires on hosting, joining and leaving).</summary>
+        public event Action LobbyChanged;
+        /// <summary>Something went wrong, in words for the player. The session is already over.</summary>
+        public event Action<string> Problem;
+
+        string advertisedName;
+        int advertisedPlayers = -1;
+        bool browsing;
+        double nextBrowsePoll;
+
+        /// <summary>Games seen on the Wi-Fi while browsing (refreshed twice a second; empty off iOS).</summary>
+        public List<FoundGame> Found { get; private set; } = new List<FoundGame>();
+
+        // With "Enter Play Mode Options" on, statics survive between Play sessions: start clean.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => I = null;
+
+        void Awake()
+        {
+            if (I == null && !loopbackJoiner) I = this;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged += OnPlayModeChanged;
+#endif
+        }
+
+        // ── Hosting ──────────────────────────────────────────────────────────────────
+
+        /// <summary>Opens a game: binds a port, advertises "‹name›'s game" and sets <see cref="Code"/>.</summary>
+        public void HostStart()
+        {
+            Shutdown();
+            var host = new HostSession(MyName);
+            try { host.Start(); }
+            catch (SocketException)
+            {
+                host.Stop();
+                Problem?.Invoke("Couldn't start a game on this Wi-Fi. Try again in a moment.");
+                return;
+            }
+            Host = host;
+            Host.LobbyChanged += OnHostLobbyChanged;
+            Host.SeatMessage += HostMessage;
+            Current = Role.Host;
+
+            var me = LocalAddress.Find();
+            Code = IPAddress.IsLoopback(me) ? me.ToString() : Net.JoinCode.FromAddress(me);
+            Advertise();
+            LobbyChanged?.Invoke();
+        }
+
+        public void AddBot() => Host?.AddBot();
+        public void RemoveSeat(int seat) => Host?.RemoveSeat(seat);
+        public void SetDifficulty(int difficulty) => Host?.SetDifficulty((byte)Mathf.Clamp(difficulty, 0, 2));
+        public void SetTeams(bool teams) => Host?.SetTeams(teams);
+        /// <summary>Host: sets any seat's handicap (NORMAL/KID/PRO).</summary>
+        public void SetSeatLevel(int seat, byte level) => Host?.SetLevel(seat, level);
+
+        void OnHostLobbyChanged()
+        {
+            Advertise();
+            LobbyChanged?.Invoke();
+        }
+
+        void Advertise()
+        {
+            if (Host == null) return;
+            string service = NetNames.ServiceName(MyName);
+            int players = Host.Lobby.Taken;
+            if (service == advertisedName && players == advertisedPlayers) return;
+            advertisedName = service;
+            advertisedPlayers = players;
+            Discovery.Advertise(service, Host.Port, NetNames.Txt(players, MyName));
+        }
+
+        // ── Joining ──────────────────────────────────────────────────────────────────
+
+        /// <summary>Joins by a typed code ("47-12", or a full address like "192.168.47.12").</summary>
+        public void JoinCode(string typed)
+        {
+            if (!Net.JoinCode.TryResolve(typed, LocalAddress.Find(), out var ip))
+            {
+                Problem?.Invoke("That code doesn't look right. It's two numbers, like 47-12.");
+                return;
+            }
+            StartJoin(ip, NetHost.FirstPort, NetHost.LastPort);
+        }
+
+        /// <summary>Joins a game found on the Wi-Fi.</summary>
+        public void Join(FoundGame g)
+        {
+            if (g == null || g.Ip == null) return;
+            StartJoin(g.Ip, g.Port, g.Port);
+        }
+
+        void StartJoin(IPAddress ip, int firstPort, int lastPort)
+        {
+            Shutdown();
+            Joiner = new JoinerSession(MyName, Application.version);
+            Joiner.LobbyChanged += () => LobbyChanged?.Invoke();
+            Joiner.Ended += OnJoinerEnded;
+            Joiner.Message += JoinerMessage;
+            Current = Role.Joiner;
+            Joiner.Connect(ip, firstPort, lastPort);
+        }
+
+        /// <summary>Joiner: asks for a handicap for this phone's seat. Host: sets its own.</summary>
+        public void SetMyLevel(byte level)
+        {
+            if (Joiner != null) Joiner.SetLevel(level);
+            else Host?.SetLevel(0, level);
+        }
+
+        void OnJoinerEnded(string why)
+        {
+            Shutdown();
+            LobbyChanged?.Invoke();
+            Problem?.Invoke(Friendly(why));
+        }
+
+        /// <summary>Words for a joiner's session ending.</summary>
+        public static string Friendly(string why)
+        {
+            switch (why)
+            {
+                case "update": return "Your app and the host's don't match. Update Huddle Up on both phones.";
+                case "full": return "That game is full.";
+                case "inround": return "They're in the middle of a round. Try again in a moment.";
+                case "removed": return "The host took you out of the game.";
+                case JoinerSession.NoConnect: return "Couldn't reach that game. Check the code, and that you're on the same Wi-Fi.";
+                default: return "The game ended";
+            }
+        }
+
+        // ── Browsing ─────────────────────────────────────────────────────────────────
+
+        public void StartBrowse()
+        {
+            if (browsing) return;
+            browsing = true;
+            nextBrowsePoll = 0;
+            Discovery.StartBrowse();
+        }
+
+        public void StopBrowse()
+        {
+            if (!browsing) return;
+            browsing = false;
+            Discovery.StopBrowse();
+        }
+
+        // ── Leaving and cleaning up ──────────────────────────────────────────────────
+
+        /// <summary>Leaves (joiner says goodbye) or closes the game (host), quietly.</summary>
+        public void LeaveSession()
+        {
+            bool was = Current != Role.None;
+            Shutdown();
+            if (was) LobbyChanged?.Invoke();
+        }
+
+        /// <summary>Stops the listener, closes every link and stops Bonjour. Safe to call any time, twice.</summary>
+        void Shutdown()
+        {
+            if (Joiner != null)
+            {
+                var j = Joiner;
+                Joiner = null;
+                j.Ended -= OnJoinerEnded;
+                j.Leave();
+            }
+            if (Host != null)
+            {
+                var h = Host;
+                Host = null;
+                h.LobbyChanged -= OnHostLobbyChanged;
+                h.SeatMessage -= HostMessage;
+                h.Stop();
+            }
+            if (advertisedName != null) Discovery.StopAdvertise();
+            advertisedName = null;
+            advertisedPlayers = -1;
+            Code = null;
+            Current = Role.None;
+        }
+
+        void OnDestroy()
+        {
+            Shutdown();
+            StopBrowse();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+#endif
+            if (I == this) I = null;
+        }
+
+        void OnApplicationQuit()
+        {
+            Shutdown();
+            StopBrowse();
+        }
+
+#if UNITY_EDITOR
+        // Belt and braces: without this the Editor can keep port 47470 bound after Play mode.
+        void OnPlayModeChanged(UnityEditor.PlayModeStateChange change)
+        {
+            if (change != UnityEditor.PlayModeStateChange.ExitingPlayMode) return;
+            Shutdown();
+            StopBrowse();
+        }
+#endif
+
+        // ── The loop ─────────────────────────────────────────────────────────────────
+
+        void Update()
+        {
+            double now = NetClock.Now;
+            Host?.Pump(now);
+            Joiner?.Pump(now);
+            if (browsing && now >= nextBrowsePoll)
+            {
+                nextBrowsePoll = now + 0.5;
+                Found = Discovery.Found();
+            }
+        }
+
+        // ── Message dispatch: the round's messages are added here in Task 6b ─────────
+
+        /// <summary>Host: a seated joiner's message the session didn't handle (Tap, PauseReq).</summary>
+        void HostMessage(int seat, NetReader m)
+        {
+            switch (m.Type)
+            {
+                // 6b: case Msg.Tap, case Msg.PauseReq
+                default: break;
+            }
+        }
+
+        /// <summary>Joiner: a host message the session didn't handle (the round's).</summary>
+        void JoinerMessage(NetReader m)
+        {
+            switch (m.Type)
+            {
+                // 6b: case Msg.Start, Board, Hud, Bomb, RoundEnd, Paused, After
+                default: break;
+            }
+        }
+    }
+}
