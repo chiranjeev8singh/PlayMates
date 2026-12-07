@@ -20,7 +20,11 @@ namespace PlayMates.Net
         readonly ConcurrentQueue<byte[]> _inbox = new ConcurrentQueue<byte[]>();
         readonly BlockingCollection<byte[]> _outbox = new BlockingCollection<byte[]>(new ConcurrentQueue<byte[]>());
         long _lastHeardTicks;
-        int _closed;
+        int _closed, _torn;
+        Timer _flushTimer;
+        const int FlushTimeoutMs = 250;
+        /// <summary>Longest a graceful Close waits for queued frames to be written.</summary>
+        public const double FlushTimeout = 0.25;
 
         /// <summary>Latency estimate for this peer; the session fills it in.</summary>
         public ClockSync Clock { get; } = new ClockSync();
@@ -59,7 +63,7 @@ namespace PlayMates.Net
             while (_inbox.TryDequeue(out var frame))
             {
                 try { msg = new NetReader(frame); return true; }
-                catch (InvalidDataException) { Close(); return false; }
+                catch (InvalidDataException) { Fail(); return false; }
             }
             return false;
         }
@@ -67,14 +71,34 @@ namespace PlayMates.Net
         /// <summary>Call every frame from the game thread; closes the link after too long without a frame.</summary>
         public void Tick(double now)
         {
-            if (Alive && now - LastHeard > SilenceTimeout) Close();
+            if (Alive && now - LastHeard > SilenceTimeout) Fail();
         }
 
-        /// <summary>Idempotent; unblocks both threads.</summary>
+        /// <summary>
+        /// Idempotent. Alive goes false at once and Send becomes a no-op, but frames already queued are
+        /// still written (the writer thread drains, bounded by <see cref="FlushTimeout"/>) before the socket closes.
+        /// </summary>
         public void Close()
         {
             if (Interlocked.Exchange(ref _closed, 1) != 0) return;
             try { _outbox.CompleteAdding(); } catch (ObjectDisposedException) { }
+            // Safety net so a stuck peer cannot hold the socket open.
+            var t = new Timer(_ => Teardown(), null, FlushTimeoutMs, Timeout.Infinite);
+            _flushTimer = t;
+        }
+
+        /// <summary>Immediate close for error paths: queued frames are dropped.</summary>
+        void Fail()
+        {
+            Interlocked.Exchange(ref _closed, 1);
+            try { _outbox.CompleteAdding(); } catch (ObjectDisposedException) { }
+            Teardown();
+        }
+
+        void Teardown()
+        {
+            if (Interlocked.Exchange(ref _torn, 1) != 0) return;
+            try { _flushTimer?.Dispose(); } catch (Exception) { }
             try { _tcp.Client?.Shutdown(SocketShutdown.Both); } catch (Exception) { }
             try { _stream.Close(); } catch (Exception) { }
             try { _tcp.Close(); } catch (Exception) { }
@@ -86,7 +110,7 @@ namespace PlayMates.Net
             {
                 var reader = new FrameReader();
                 var buf = new byte[4096];
-                while (Alive)
+                while (Volatile.Read(ref _torn) == 0)
                 {
                     int n = _stream.Read(buf, 0, buf.Length);
                     if (n <= 0) break; // peer closed
@@ -99,7 +123,7 @@ namespace PlayMates.Net
                 }
             }
             catch (Exception) { } // socket error or bad frame: just close
-            Close();
+            Fail();
         }
 
         void WriteLoop()
@@ -110,9 +134,9 @@ namespace PlayMates.Net
                 {
                     _stream.Write(frame, 0, frame.Length);
                 }
+                Teardown(); // drained after a graceful Close
             }
-            catch (Exception) { }
-            Close();
+            catch (Exception) { Fail(); }
         }
     }
 }

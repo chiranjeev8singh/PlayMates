@@ -120,6 +120,31 @@ namespace PlayMates.Net.Tests
             Assert.Less(sw.Elapsed.TotalSeconds, 3.5);
         }
 
+        [Test]
+        public void Frame_sent_just_before_Close_is_still_delivered()
+        {
+            Connect();
+            _hostSide.Send(Frame<Welcome>(Msg.Welcome, w => new Welcome { Seat = 3 }.Write(w)));
+            _hostSide.Close();
+            Assert.IsFalse(_hostSide.Alive);
+            NetReader got = null;
+            Assert.IsTrue(WaitFor(() => _client.TryReceive(out got)), "queued frame lost on Close");
+            Assert.AreEqual(3, Welcome.Read(got).Seat);
+            Assert.IsTrue(WaitFor(() => !_client.Alive, 2.5), "client never saw the close");
+        }
+
+        [Test]
+        public void Connect_to_unroutable_address_really_times_out()
+        {
+            var sw = Stopwatch.StartNew();
+            var task = NetClient.Connect(IPAddress.Parse("10.255.255.1"), 47470, 0.5);
+            Assert.IsTrue(task.Wait(3000));
+            double t = sw.Elapsed.TotalSeconds;
+            Assert.IsNull(task.Result);
+            if (t < 0.1) Assert.Inconclusive("OS refused the route instantly (" + t + " s); timeout path not exercised");
+            Assert.LessOrEqual(t, 1.0);
+        }
+
         [Test, Ignore("enabled in Task 6")]
         public void Refuses_join_while_round_running()
         {
