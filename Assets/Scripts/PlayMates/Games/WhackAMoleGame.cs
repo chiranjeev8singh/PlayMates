@@ -16,7 +16,7 @@ namespace PlayMates
     /// First to <see cref="Target"/> wins; if the 60 s run out, the highest score wins.
     /// Solo is a race: the best is the fastest time to <see cref="Target"/>.
     /// </summary>
-    public class WhackAMoleGame : MiniGame
+    public partial class WhackAMoleGame : MiniGame
     {
         const float TickLength = 0.1f;
         const int PlayTicks = 600;       // 60s backstop
@@ -101,7 +101,11 @@ namespace PlayMates
             {
                 if (q == from || hole < 0) continue;
                 var o = Boards[q][hole];
-                if (o.Up && !o.Hit && o.Kind == Icons.Critter.Mischief) o.Duck(0.12f, grace: false);   // taken: no late bop
+                if (o.Up && !o.Hit && o.Kind == Icons.Critter.Mischief)
+                {
+                    o.Duck(0.12f, grace: false);   // taken: no late bop
+                    Observer?.Duck(q, hole, false);
+                }
             }
             if (Done) return;
             int target = -1, ties = 0;
@@ -121,13 +125,30 @@ namespace PlayMates
             int slot = free[Random.Range(0, free.Count)];
             int ttl = Mathf.Max(5, Mathf.RoundToInt((18 - 8 * lastProgress) * Speed * TtlScale(target)));
             board[slot].PopUp(Icons.Critter.Bomb, ttl, -1);
+            Observer?.Pop(target, slot, Icons.Critter.Bomb, -1, ttl);
+            Observer?.Bomb(from, target);
             PlanBot(target, slot);
-            Sfx.Play(Sfx.Id.Whoosh, 0.6f, 1.3f);
-            Sfx.Play(Sfx.Id.Fuse, 0.7f);
-            var tz = Zones[target];
-            Fx.FloatText(this, tz, tz.rect.center - new Vector2(0, tz.rect.height * 0.37f), $"BOMB FROM {PlayerStyle.Name(from)}!", Palette.Cream, Compact ? 38 : 46, 30f, 1.3f);
-            var fz = Zones[from];
-            Fx.FloatText(this, fz, fz.rect.center - new Vector2(0, fz.rect.height * 0.37f), $"BOMB SENT TO {PlayerStyle.Name(target)}!", Palette.Cream, Compact ? 34 : 40, 30f, 1.1f);
+            PlayBomb(from, target);
+        }
+
+        /// <summary>The bomb's whoosh and the two banners, on the boards this phone shows.</summary>
+        void PlayBomb(int from, int target)
+        {
+            if (Shows(from) || Shows(target))
+            {
+                Sfx.Play(Sfx.Id.Whoosh, 0.6f, 1.3f);
+                Sfx.Play(Sfx.Id.Fuse, 0.7f);
+            }
+            if (Shows(target))
+            {
+                var tz = Zones[target];
+                Fx.FloatText(this, tz, tz.rect.center - new Vector2(0, tz.rect.height * 0.37f), $"BOMB FROM {PlayerStyle.Name(from)}!", Palette.Cream, Compact ? 38 : 46, 30f, 1.3f);
+            }
+            if (Shows(from))
+            {
+                var fz = Zones[from];
+                Fx.FloatText(this, fz, fz.rect.center - new Vector2(0, fz.rect.height * 0.37f), $"BOMB SENT TO {PlayerStyle.Name(target)}!", Palette.Cream, Compact ? 34 : 40, 30f, 1.1f);
+            }
         }
 
         // ── Bots ────────────────────────────────────────────────────────────────────────
@@ -178,6 +199,7 @@ namespace PlayMates
 
         public override string RoundStatLine(int seat)
         {
+            if (Puppet) return puppetStats != null && seat >= 0 && seat < puppetStats.Length ? puppetStats[seat] : null;
             if (taps == null || seat < 0 || seat >= taps.Length) return null;
             if (taps[seat] == 0) return levels[seat] == SeatLevels.Bot ? "Bot · no bops" : "No bops";
             int pct = Mathf.RoundToInt(100f * good[seat] / taps[seat]);
@@ -192,6 +214,7 @@ namespace PlayMates
         {
             get
             {
+                if (Puppet) return puppetAwards;
                 if (taps == null || PlayerCount < 2) return null;
                 int n = PlayerCount;
                 var given = new bool[n];
@@ -277,13 +300,20 @@ namespace PlayMates
             // Single player: the header shares the top-left corner with the close button.
             headers[i] = new ZoneHeader(zone, i, Compact, true, 0, hasTarget: true, emblem: PlayerCount > 1);
             float headerH = ZoneHeader.Height(Compact);
+            if (ViewSeat >= 0 && i == ViewSeat)
+            {
+                // Wi-Fi: everyone else's scores sit just above this phone's own header.
+                strip = ScoreStrip.Create(zone, PlayerCount, i);
+                strip.Root.anchoredPosition = new Vector2(0, headerH + 4);
+            }
+            if (ViewSeat >= 0) headerH += ScoreStrip.Height + 8;
 
             // Holes dug straight into the player's colour, in a loose staggered pattern.
-            var area = UI.Rect("BoardArea", zone).Stretch(10, headerH + 4, 10, PlayerCount == 1 ? 100 : 44);
+            var area = UI.Rect("BoardArea", zone).Stretch(10, headerH + 4, 10, SoloLayout ? 100 : 44);
             var boardRT = UI.Rect("Board", area);
             var fitter = boardRT.gameObject.AddComponent<UnityEngine.UI.AspectRatioFitter>();
             fitter.aspectMode = UnityEngine.UI.AspectRatioFitter.AspectMode.FitInParent;
-            fitter.aspectRatio = PlayerCount == 1 ? 0.75f : Compact ? 0.62f : 1.05f;
+            fitter.aspectRatio = SoloLayout ? 0.75f : Compact ? 0.62f : 1.05f;
             var ground = PlayerStyle.Color(i);
             missCols[i] = new[] { Palette.Darken(ground, 0.2f), Palette.Darken(ground, 0.35f) };
             wrongCols[i] = new[] { Palette.Cream, Palette.Darken(ground, 0.3f) };
@@ -317,7 +347,7 @@ namespace PlayMates
         void RefreshLabels()
         {
             int secs = Mathf.CeilToInt(TicksLeft / 10f);
-            bool hurry = Begun && secs <= 10;   // the last 10 seconds tick and the timer pill lights up
+            bool hurry = Puppet ? puppetHurry : Begun && secs <= 10;   // the last 10 seconds tick and the timer pill lights up
             // The timer only changes once a second; re-setting it every tick rebuilt its pill mesh 10x/s.
             bool timerChanged = secs != shownSecs || hurry != shownHurry;
             shownSecs = secs;
@@ -326,14 +356,16 @@ namespace PlayMates
             {
                 if (timerChanged) headers[i].SetTimer(secs.ToString(), hurry);
                 headers[i].SetScore(ShownScore(i));
-                if (!Done) headers[i].SetToGo(Target - RaceScore(i));
+                if (!Done && Shows(i)) headers[i].SetToGo(Target - RaceScore(i));   // its chip beeps: only the boards shown
             }
             if (hurry && secs != lastSecond && secs > 0) Sfx.Play(Sfx.Id.Tick, 1f, 1.2f, 0f);
             lastSecond = secs;
+            HudChanged();
         }
 
         protected override void Tick(float dt)
         {
+            if (Puppet) return;   // a joiner's board only replays what the host sends
             if (anyBot) BotStep(dt);
             if (Done) return;
             acc += dt;
@@ -358,18 +390,31 @@ namespace PlayMates
             lastProgress = progress;
 
             for (int p = 0; p < Boards.Length; p++)
-                foreach (var hv in Boards[p])
+                for (int h = 0; h < 9; h++)
+                {
+                    var hv = Boards[p][h];
                     if (hv.Up && --hv.Ttl <= 0)
                     {
-                        // One of your own moles got away: a little puff of dust as it sinks, so you notice.
-                        bool escaped = !hv.Hit && hv.Kind == Icons.Critter.Mole && hv.Team >= 0 && PointsFor2(Icons.Critter.Mole, hv.Team, p) > 0;
+                        bool escaped = Escaped(p, hv);
                         hv.Duck();
-                        if (escaped) Burst(p, hv.Rect, 7, missCols[p], UIParticles.Kind.Smoke, 160, 22, 0.5f, -120, 160);
+                        Observer?.Duck(p, h, true);
+                        if (escaped) PlayEscape(p, hv);
                     }
+                }
             Spawn(progress);
             RefreshLabels();
 
             if (TicksLeft <= 0 || AnyAtTarget()) End();
+        }
+
+        /// <summary>One of your own moles got away (checked before it ducks).</summary>
+        bool Escaped(int p, HoleView hv) =>
+            !hv.Hit && hv.Kind == Icons.Critter.Mole && hv.Team >= 0 && PointsFor2(Icons.Critter.Mole, hv.Team, p) > 0;
+
+        /// <summary>A little puff of dust as an escaped mole sinks, so you notice.</summary>
+        void PlayEscape(int p, HoleView hv)
+        {
+            if (Shows(p)) Burst(p, hv.Rect, 7, missCols[p], UIParticles.Kind.Smoke, 160, 22, 0.5f, -120, 160);
         }
 
         /// <summary>Ends the round, noting how long it took (scaled time, so a pause doesn't count).</summary>
@@ -379,9 +424,16 @@ namespace PlayMates
             finishSeconds = (PlayTicks - TicksLeft) * TickLength + acc;
             // Win freeze: everything still up ducks at once and nothing new pops. The bop that won stays
             // up, squashed and dizzy, for the whole win moment.
-            foreach (var b in Boards)
-                foreach (var hv in b)
-                    if (hv.Up && !hv.Hit) hv.Duck(0.15f);
+            for (int p = 0; p < Boards.Length; p++)
+                for (int h = 0; h < 9; h++)
+                {
+                    var hv = Boards[p][h];
+                    if (hv.Up && !hv.Hit)
+                    {
+                        hv.Duck(0.15f);
+                        Observer?.Duck(p, h, true);
+                    }
+                }
             Finish(Scores);
         }
 
@@ -475,7 +527,9 @@ namespace PlayMates
             int minTtl = kind == Icons.Critter.Golden ? 6 : 4;
             for (int p = 0; p < Boards.Length; p++)
             {
-                Boards[p][slot].PopUp(kind, Mathf.Max(minTtl, Mathf.RoundToInt(ttl * TtlScale(p))), team);
+                int ticks = Mathf.Max(minTtl, Mathf.RoundToInt(ttl * TtlScale(p)));
+                Boards[p][slot].PopUp(kind, ticks, team);
+                Observer?.Pop(p, slot, kind, team, ticks);
                 PlanBot(p, slot);
             }
             Sfx.Play(Sfx.Id.Pop, 0.45f, kind == Icons.Critter.Golden ? 1.3f : 1f);
@@ -484,7 +538,22 @@ namespace PlayMates
 
         protected override void OnTouch(int player, Vector2 screenPos)
         {
+            if (Puppet)
+            {
+                // A joiner's phone: the host judges the tap; only an obvious miss puffs here at once.
+                var tapped = PickHole(player, screenPos);
+                if (tapped != null) PuppetTap(tapped);
+                return;
+            }
             if (levels[player] == SeatLevels.Bot) return;   // the phone is playing this seat
+            if (Remote != null && player < Remote.Length && Remote[player]) return;   // played on another phone
+            var hv = PickHole(player, screenPos);
+            if (hv != null) WhackHole(player, hv);
+        }
+
+        /// <summary>The hole a touch is for: the one it lands in, or a whackable one it only just missed.</summary>
+        HoleView PickHole(int player, Vector2 screenPos)
+        {
             HoleView nearest = null;
             float nearestD = float.MaxValue;
             foreach (var hv in Boards[player])
@@ -492,11 +561,7 @@ namespace PlayMates
                 // Local point in the hole's own space (handles the 180-degree zones).
                 if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(hv.Rect, screenPos, null, out var local)) continue;
                 var r = hv.Rect.rect;
-                if (r.Contains(local))
-                {
-                    WhackHole(player, hv);
-                    return;
-                }
+                if (r.Contains(local)) return hv;
                 if (r.width <= 0 || r.height <= 0) continue;
                 // How far outside the hole the tap landed, in hole sizes.
                 float dx = Mathf.Max(Mathf.Max(r.xMin - local.x, local.x - r.xMax), 0f) / r.width;
@@ -507,23 +572,34 @@ namespace PlayMates
             // Between holes: a near miss counts only if the nearest hole has a mole up; a tap closer to
             // an empty hole (or out on empty ground) stays inert, as before.
             float pad = levels[player] == SeatLevels.Kid ? KidNearMissPad : NearMissPad;
-            if (nearest != null && nearestD <= pad && nearest.Whackable) WhackHole(player, nearest);
+            return nearest != null && nearestD <= pad && nearest.Whackable ? nearest : null;
         }
 
         /// <summary>Whack hole <paramref name="hole"/> on <paramref name="player"/>'s board. Public for tests.</summary>
         public void WhackHole(int player, int hole) => WhackHole(player, Boards[player][hole]);
 
-        void WhackHole(int player, HoleView hv)
+        /// <param name="late">A remote tap the lag judge says landed while it was still up: skip the
+        /// <see cref="HoleView.Whackable"/> check (the critter has since started to sink).</param>
+        /// <param name="settled">A mischief mole whose race is already decided (or no race is needed).</param>
+        /// <param name="claimT">When the tap really happened, lag-corrected (unscaled time); -1 for now.</param>
+        void WhackHole(int player, HoleView hv, bool late = false, bool settled = false, double claimT = -1)
         {
             // A second tap on a critter that was just bopped (kids double-tap) isn't a miss: ignore it.
             if (hv.Hit) return;
+            bool whackable = late || hv.Whackable;
+            // Wi-Fi: a masked mole goes to whoever really bopped it first, once everyone's taps are in.
+            if (whackable && !settled && hv.Kind == Icons.Critter.Mischief && RaceOn)
+            {
+                ClaimMischief(player, hv, claimT);
+                return;
+            }
             taps[player]++;
-            if (!hv.Whackable)
+            if (!whackable)
             {
                 SetStreak(player, 0);
-                // Miss: a little puff of dirt.
-                Sfx.Play(Sfx.Id.Miss, 0.7f);
-                Burst(player, hv.Rect, 5, missCols[player], UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
+                PlayMiss(player, hv);
+                if (Observer != null) Observer.Miss(player, System.Array.IndexOf(Boards[player], hv));
+                HudChanged();
                 return;
             }
             if (hv.Kind == Icons.Critter.Steel && hv.Dents == 0)
@@ -531,10 +607,8 @@ namespace PlayMates
                 // First bop on a steel helmet: clank! It cracks but stays up. No points yet.
                 good[player]++;
                 hv.Dent();
-                Sfx.Play(Sfx.Id.Clank, 0.8f);
-                Buzz(player, Haptics.Kind.Light);
-                Burst(player, hv.CritterRect, 6, steelSparks, UIParticles.Kind.Star, 420, 16, 0.35f);
-                Shake(player, 4f);
+                PlayDent(player, hv);
+                if (Observer != null) Observer.Dent(player, System.Array.IndexOf(Boards[player], hv));
                 return;
             }
             int pts = PointsFor(player, hv.Kind, hv.Team);
@@ -547,6 +621,41 @@ namespace PlayMates
             hv.Whack();
             for (int q = 0; q < PlayerCount; q++)
                 if (q == player || (teams && TeamOf(q) == TeamOf(player))) headers[q].SetScore(ShownScore(q));
+            PlayHit(player, hv, pts);
+            int hole = System.Array.IndexOf(Boards[player], hv);
+            Observer?.Whack(player, hole, hv.Kind, hv.Team, pts);
+            HudChanged();
+            if (pts == 0) return;
+            if (hv.Kind == Icons.Critter.Mischief) SendBomb(player, hole);
+
+            // First to the target wins on the tap that gets there, not at the next 0.1 s tick
+            // (where a second player could still catch up or overtake inside the same tick).
+            if (RaceScore(player) >= Target) End();
+        }
+
+        /// <summary>A tap on an empty hole: a little puff of dirt.</summary>
+        void PlayMiss(int player, HoleView hv)
+        {
+            if (!Shows(player)) return;
+            Sfx.Play(Sfx.Id.Miss, 0.7f);
+            Burst(player, hv.Rect, 5, missCols[player], UIParticles.Kind.Circle, 260, 14, 0.35f, 900, 160);
+        }
+
+        /// <summary>The clank of a first bop on a steel helmet.</summary>
+        void PlayDent(int player, HoleView hv)
+        {
+            if (!Shows(player)) return;
+            Sfx.Play(Sfx.Id.Clank, 0.8f);
+            Buzz(player, Haptics.Kind.Light);
+            Burst(player, hv.CritterRect, 6, steelSparks, UIParticles.Kind.Star, 420, 16, 0.35f);
+            Shake(player, 4f);
+        }
+
+        /// <summary>The sounds, buzz, particles and floating points of a bop worth <paramref name="pts"/>.
+        /// Shared by the real game and a joiner's replay of it.</summary>
+        void PlayHit(int player, HoleView hv, int pts)
+        {
+            if (!Shows(player)) return;
             var at = hv.CritterRect;
             var zone = Zones[player];
             var local = (Vector2)zone.InverseTransformPoint(hv.Rect.position) + new Vector2(0, hv.Rect.rect.height * 0.15f);
@@ -596,8 +705,7 @@ namespace PlayMates
                     Burst(player, at, 10, Fx.HitStars, UIParticles.Kind.Star, 560, 22, 0.5f);
                     Shake(player, 5f);
                     Fx.FloatText(this, zone, local, "+1", Palette.Cream, Compact ? 50 : 62, 55f);
-                    SendBomb(player, System.Array.IndexOf(Boards[player], hv));
-                    break;
+                    break;   // the bomb itself is sent by WhackHole: a joiner's replay never sends one
                 case Icons.Critter.Visitor:
                     // A visitor: everyone should have left it alone.
                     Sfx.Play(Sfx.Id.Wrong, 0.9f, 0.85f);
@@ -623,10 +731,6 @@ namespace PlayMates
                     Fx.FloatText(this, zone, local, "+1", Palette.Cream, Compact ? 50 : 62, 55f);
                     break;
             }
-
-            // First to the target wins on the tap that gets there, not at the next 0.1 s tick
-            // (where a second player could still catch up or overtake inside the same tick).
-            if (RaceScore(player) >= Target) End();
         }
     }
 }

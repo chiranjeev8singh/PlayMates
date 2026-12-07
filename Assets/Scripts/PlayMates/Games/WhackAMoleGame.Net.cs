@@ -1,0 +1,259 @@
+using System;
+using PlayMates.Net;
+using UnityEngine;
+
+namespace PlayMates
+{
+    /// <summary>
+    /// Whack-a-Mole's Wi-Fi side. The host phone runs the real game for every seat but shows only its
+    /// own board (<see cref="MiniGame.ViewSeat"/>); an <see cref="Observer"/> hears every board event so
+    /// they can be sent on. Each joiner runs the same game as a <see cref="Puppet"/>: it never spawns or
+    /// scores, it replays the host's events for its own board (the Apply… calls) and sends its taps
+    /// back through <see cref="TapOut"/>, which the host judges with <see cref="RemoteTap"/>.
+    /// With none of this set (one phone), the game plays exactly as before.
+    /// </summary>
+    public partial class WhackAMoleGame
+    {
+        /// <summary>Hears every board event on the host (null on one phone).</summary>
+        public IWhackObserver Observer;
+        /// <summary>A joiner's replay of the host's game: no ticking, spawning, bots or scoring.</summary>
+        public bool Puppet;
+        /// <summary>Seats played on another phone (null: none). Set before Init. Touches here never reach them.</summary>
+        public bool[] Remote;
+        /// <summary>Puppet only: a touch on hole h of this phone's board, for the host to judge.</summary>
+        public Action<int> TapOut;
+
+        ScoreStrip strip;
+        bool puppetHurry;
+        string[] puppetStats;
+        (int seat, string title)[] puppetAwards;
+
+        // Host: per seat, when each hole was whackable, so a tap that arrives late is judged fairly.
+        LagJudge[] judges;
+        bool[,] wasOpen;
+        double[,] openedAt;
+
+        // Host: who grabs a masked mole first, settled once everyone's taps have had time to arrive.
+        readonly MischiefRace race = new MischiefRace();
+        int raceHole = -1;
+        bool[] raceClaimed;
+
+        bool RaceOn => Remote != null && Array.IndexOf(Remote, true) >= 0;
+
+        double Now => Time.unscaledTimeAsDouble;
+
+        // ── Host ─────────────────────────────────────────────────────────────────────────
+
+        protected override void Update()
+        {
+            base.Update();
+            if (Remote == null || Puppet || Boards == null) return;
+            if (Time.timeScale > 0) SampleJudges();   // paused: nothing opens or closes
+            ResolveRace();
+        }
+
+        void SampleJudges()
+        {
+            if (judges == null)
+            {
+                judges = new LagJudge[PlayerCount];
+                for (int p = 0; p < PlayerCount; p++) judges[p] = new LagJudge(9);
+                wasOpen = new bool[PlayerCount, 9];
+                openedAt = new double[PlayerCount, 9];
+            }
+            double now = Now;
+            for (int p = 0; p < PlayerCount; p++)
+                for (int h = 0; h < 9; h++)
+                {
+                    bool open = Boards[p][h].Whackable;
+                    if (open == wasOpen[p, h]) continue;
+                    wasOpen[p, h] = open;
+                    if (open) { judges[p].Opened(h, now); openedAt[p, h] = now; }
+                    else judges[p].Closed(h, now);
+                }
+        }
+
+        /// <summary>A tap from a joiner's phone on hole <paramref name="hole"/> of <paramref name="seat"/>'s
+        /// board, <paramref name="oneWay"/> seconds after it really happened. A critter that has just started
+        /// to sink still counts if it was up when the tap was made; repeat taps on a bopped critter are ignored.</summary>
+        public void RemoteTap(int seat, int hole, double oneWay)
+        {
+            if (Puppet || Done || !Begun || Boards == null) return;
+            if (seat < 0 || seat >= PlayerCount || hole < 0 || hole >= 9) return;
+            var hv = Boards[seat][hole];
+            if (hv.Hit) return;   // mashing: the first tap already took it
+            double rewound = LagJudge.Rewind(Now, oneWay);
+            if (hv.Whackable) WhackHole(seat, hv, claimT: rewound);
+            else if (hv.Visible && judges != null && rewound >= openedAt[seat, hole] && judges[seat].WasWhackable(hole, rewound))
+                WhackHole(seat, hv, late: true, claimT: rewound);
+            else WhackHole(seat, hv);   // the normal miss
+        }
+
+        void ClaimMischief(int seat, HoleView hv, double claimT)
+        {
+            int hole = Array.IndexOf(Boards[seat], hv);
+            if (raceHole >= 0 && raceHole != hole)
+            {
+                // A second masked mole while the first is still being settled (rare): no race for this one.
+                WhackHole(seat, hv, late: true, settled: true);
+                return;
+            }
+            if (raceClaimed == null) raceClaimed = new bool[PlayerCount];
+            if (raceClaimed[seat]) return;   // mashing while it's settled
+            raceClaimed[seat] = true;
+            double now = Now;
+            race.Claim(seat, claimT < 0 ? now : claimT, now);
+            raceHole = hole;
+        }
+
+        void ResolveRace()
+        {
+            if (raceHole < 0) return;
+            int hole = raceHole;
+            if (Done) { ResetRace(); return; }
+            if (!race.TryResolve(Now, out int winner)) return;
+            ResetRace();
+            // The winner takes it (and sends the bomb, which ducks everyone else's with no late bop).
+            var hv = Boards[winner][hole];
+            if (!hv.Hit && hv.Kind == Icons.Critter.Mischief && hv.Visible)
+                WhackHole(winner, hv, late: true, settled: true);
+        }
+
+        void ResetRace()
+        {
+            race.Reset();
+            raceHole = -1;
+            if (raceClaimed != null) Array.Clear(raceClaimed, 0, raceClaimed.Length);
+        }
+
+        /// <summary>The phone plays this seat from now on (a joiner left). Call after Init.</summary>
+        public void MakeBot(int seat)
+        {
+            if (levels == null || seat < 0 || seat >= PlayerCount || levels[seat] == SeatLevels.Bot) return;
+            levels[seat] = SeatLevels.Bot;
+            anyBot = true;
+            humans--;
+        }
+
+        /// <summary>Every seat's results line, for sending to the joiners.</summary>
+        public string[] StatLines()
+        {
+            var lines = new string[PlayerCount];
+            for (int s = 0; s < PlayerCount; s++) lines[s] = RoundStatLine(s);
+            return lines;
+        }
+
+        /// <summary>The round's awards, for sending to the joiners.</summary>
+        public (int seat, string title)[] Awards() => RoundAwards;
+
+        /// <summary>The seat alone in front (by race score), or -1 for nobody or a tie.</summary>
+        public int Leader
+        {
+            get
+            {
+                if (Scores == null) return -1;
+                int best = 0, at = -1;
+                for (int s = 0; s < PlayerCount; s++)
+                {
+                    int v = RaceScore(s);
+                    if (v > best) { best = v; at = s; }
+                    else if (v == best && at >= 0 && TeamOf(s) < 0) at = -1;
+                }
+                return at;
+            }
+        }
+
+        /// <summary>Scores, the timer or a streak changed: update the strip and tell the observer.</summary>
+        void HudChanged()
+        {
+            if (strip != null && !Puppet) strip.Set(Scores, Leader, Target);
+            Observer?.Hud();
+        }
+
+        // ── Puppet (a joiner's phone) ────────────────────────────────────────────────────
+
+        HoleView ViewHole(int hole) =>
+            ViewSeat >= 0 && Boards != null && hole >= 0 && hole < 9 ? Boards[ViewSeat][hole] : null;
+
+        void PuppetTap(HoleView hv)
+        {
+            if (hv.Hit) return;   // already bopped: a double tap is no tap
+            TapOut?.Invoke(Array.IndexOf(Boards[ViewSeat], hv));
+            if (!hv.Whackable) PlayMiss(ViewSeat, hv);   // plainly empty: puff now, don't wait for the host
+        }
+
+        public void ApplyPop(int hole, Icons.Critter kind, int team, int ticks)
+        {
+            var hv = ViewHole(hole);
+            if (hv == null) return;
+            hv.PopUp(kind, ticks, team);
+            Sfx.Play(Sfx.Id.Pop, 0.45f, kind == Icons.Critter.Golden ? 1.3f : 1f);
+            if (kind == Icons.Critter.Bomb) Sfx.Play(Sfx.Id.Fuse, 0.6f);
+        }
+
+        public void ApplyDuck(int hole, bool grace)
+        {
+            var hv = ViewHole(hole);
+            if (hv == null) return;
+            bool escaped = grace && hv.Up && Escaped(ViewSeat, hv);
+            hv.Duck(grace ? 0.18f : 0.12f, grace);
+            if (escaped) PlayEscape(ViewSeat, hv);
+        }
+
+        public void ApplyDent(int hole)
+        {
+            var hv = ViewHole(hole);
+            if (hv == null) return;
+            hv.Dent();
+            PlayDent(ViewSeat, hv);
+        }
+
+        public void ApplyWhack(int hole, Icons.Critter kind, int team, int points)
+        {
+            var hv = ViewHole(hole);
+            if (hv == null) return;
+            if (hv.Kind != kind || !hv.Visible) hv.PopUp(kind, 4, team);   // out of step: show what the host bopped
+            hv.Whack();
+            PlayHit(ViewSeat, hv, points);
+        }
+
+        public void ApplyMiss(int hole)
+        {
+            var hv = ViewHole(hole);
+            if (hv != null) PlayMiss(ViewSeat, hv);
+        }
+
+        /// <summary>The host's scores (every seat), seconds left, hurry flag, this seat's streak and the leader.</summary>
+        public void ApplyHud(short[] scores, int secs, bool hurry, int streak, int leader)
+        {
+            if (Scores == null || ViewSeat < 0 || scores == null) return;
+            for (int s = 0; s < PlayerCount && s < scores.Length; s++) Scores[s] = scores[s];
+            TicksLeft = secs * 10;
+            puppetHurry = hurry;
+            if (streaks[ViewSeat] != streak) SetStreak(ViewSeat, streak);
+            RefreshLabels();
+            strip?.Set(Scores, leader, Target);
+        }
+
+        public void ApplyBomb(int from, int to)
+        {
+            if (Boards == null || from < 0 || to < 0 || from >= PlayerCount || to >= PlayerCount) return;
+            PlayBomb(from, to);
+        }
+
+        /// <summary>The host's round is over: freeze this board like <c>End</c> does, keep the host's
+        /// results lines and awards, and finish, so the normal results screen follows.</summary>
+        public void ApplyEnd(int[] scores, string[] statLines, (int seat, string title)[] awards)
+        {
+            if (Done || Boards == null) return;
+            if (ViewSeat >= 0)
+                foreach (var hv in Boards[ViewSeat])
+                    if (hv.Up && !hv.Hit) hv.Duck(0.15f);
+            puppetStats = statLines;
+            puppetAwards = awards;
+            for (int s = 0; s < PlayerCount && s < scores.Length; s++) Scores[s] = scores[s];
+            RefreshLabels();
+            Finish(scores);
+        }
+    }
+}

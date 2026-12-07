@@ -94,6 +94,15 @@ namespace PlayMates
         public Vector2 EdgeInsets;
         float[] edgeLo, edgeHi;   // per zone: how far its colour reaches past its content, at its own bottom / top
 
+        /// <summary>Wi-Fi play: the one seat this phone shows, or -1 to show everyone (one phone).
+        /// Set before Init. Every seat still gets a zone, all full size and upright like solo, but only
+        /// this one is visible: the rest are see-through and ignore touches, yet keep running.</summary>
+        public int ViewSeat = -1;
+        /// <summary>True if this phone shows <paramref name="seat"/>'s board (always, on one phone).</summary>
+        public bool Shows(int seat) => ViewSeat < 0 || seat == ViewSeat;
+        /// <summary>Each zone fills the screen like solo: one player, or one seat per phone on Wi-Fi.</summary>
+        protected bool SoloLayout => PlayerCount == 1 || ViewSeat >= 0;
+
         public void Init(int players)
         {
             PlayerCount = players;
@@ -103,7 +112,7 @@ namespace PlayMates
             Backdrops = new Backdrop[players];
             edgeLo = new float[players];
             edgeHi = new float[players];
-            foreach (var (player, min, max, flipped) in Layout(players))
+            foreach (var (player, min, max, flipped) in ViewSeat >= 0 ? ViewLayout(players, ViewSeat) : Layout(players))
             {
                 var outer = UI.Rect($"Zone{player}", root).Anchor(min, max, Gap);
                 // A zone on the screen's bottom or top edge reaches on into the unsafe band there.
@@ -123,6 +132,14 @@ namespace PlayMates
                 var inner = UI.Rect("Content", outer).Stretch(0, edgeLo[player], 0, edgeHi[player]);   // the safe part; shaken on impacts
                 Zones[player] = inner;
                 Flipped[player] = flipped;
+                if (!Shows(player))
+                {
+                    // Someone else's board on Wi-Fi: kept alive (so its critters still animate) but unseen.
+                    var cg = outer.gameObject.AddComponent<CanvasGroup>();
+                    cg.alpha = 0;
+                    cg.blocksRaycasts = false;
+                    cg.interactable = false;
+                }
             }
             for (int i = 0; i < players; i++) BuildZone(i, Zones[i]);
             OnStart();
@@ -148,6 +165,17 @@ namespace PlayMates
             }
         }
 
+        /// <summary>Wi-Fi layout: every seat fills the whole rect, upright; the seat shown goes last (on top).</summary>
+        static (int, Vector2, Vector2, bool)[] ViewLayout(int n, int view)
+        {
+            var list = new (int, Vector2, Vector2, bool)[n];
+            int k = 0;
+            for (int i = 0; i < n; i++)
+                if (i != view) list[k++] = (i, Vector2.zero, Vector2.one, false);
+            list[k] = (view, Vector2.zero, Vector2.one, false);
+            return list;
+        }
+
         // --- Countdown ---------------------------------------------------------------
 
         IEnumerator Countdown()
@@ -162,6 +190,7 @@ namespace PlayMates
             float beat = 0f;   // 0..1 through the current number, drives the draining ring
             for (int i = 0; i < n; i++)
             {
+                if (!Shows(i)) continue;   // Wi-Fi: only this phone's own board counts down
                 // The board shows under a light scrim so players learn it; the scrim lifts at GO.
                 scrims[i] = UI.Box(Zones[i], Palette.A(Palette.Shade, 0.25f), 0, "CountScrim");
                 FullBleed(scrims[i].rectTransform, i);
@@ -200,6 +229,7 @@ namespace PlayMates
                 Haptics.Play(go ? Haptics.Kind.Heavy : Haptics.Kind.Light);
                 for (int i = 0; i < n; i++)
                 {
+                    if (labels[i] == null) continue;
                     labels[i].text = steps[s];
                     labels[i].color = go ? Palette.Gold : Palette.Cream;
                     labels[i].alpha = 1;
@@ -212,6 +242,7 @@ namespace PlayMates
                     BeginPlay();
                     for (int i = 0; i < n; i++)
                     {
+                        if (groups[i] == null) continue;
                         if (Fx.Layer != null) Fx.Layer.Burst(groups[i].position, 8, new[] { Palette.Cream }, UIParticles.Kind.Star, 520, 22, 0.45f, 0, UpOf(i));
                         discs[i].gameObject.SetActive(false);
                     }
@@ -260,7 +291,7 @@ namespace PlayMates
         }
 
         /// <summary>True when each zone is small (3–4 players), so games can scale things down.</summary>
-        public bool Compact => PlayerCount >= 3;
+        public bool Compact => PlayerCount >= 3 && ViewSeat < 0;
 
         // --- Input -----------------------------------------------------------------
 
@@ -278,6 +309,12 @@ namespace PlayMates
         public void Route(Vector2 screenPos)
         {
             if (Done || Zones == null || !Begun || Paused) return;
+            if (ViewSeat >= 0)
+            {
+                // Wi-Fi: every zone shares the screen, so a touch is always this phone's own seat.
+                if (Contains(Zones[ViewSeat], screenPos)) OnTouch(ViewSeat, screenPos);
+                return;
+            }
             for (int i = 0; i < Zones.Length; i++)
                 if (Contains(Zones[i], screenPos))
                 {
