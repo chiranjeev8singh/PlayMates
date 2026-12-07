@@ -9,6 +9,9 @@ namespace PlayMates.Net
         /// <summary>The last two octets of an IPv4 address, e.g. 192.168.47.12 becomes "47-12".</summary>
         public static string FromAddress(IPAddress host)
         {
+            if (host == null) throw new System.ArgumentException("Host address is required.", nameof(host));
+            if (host.AddressFamily != AddressFamily.InterNetwork)
+                throw new System.ArgumentException("Join codes need an IPv4 address.", nameof(host));
             var b = host.GetAddressBytes();
             return b[2] + "-" + b[3];
         }

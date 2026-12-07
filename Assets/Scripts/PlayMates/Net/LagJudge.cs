@@ -25,6 +25,7 @@ namespace PlayMates.Net
             if (!Valid(hole)) return;
             Seen(t);
             _spans[hole].Add(new Span { Open = t, Close = double.PositiveInfinity });
+            Prune();
         }
 
         public void Closed(int hole, double t)
@@ -95,7 +96,7 @@ namespace PlayMates.Net
         public bool TryResolve(double now, out int winner)
         {
             winner = -1;
-            if (!_any || now - _firstNow < WindowSeconds) return false;
+            if (!_any || now - _firstNow < WindowSeconds - 1e-9) return false;
             winner = _seat;
             return true;
         }
