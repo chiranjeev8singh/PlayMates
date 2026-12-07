@@ -78,13 +78,15 @@ namespace PlayMates
         /// to sink still counts if it was up when the tap was made; repeat taps on a bopped critter are ignored.</summary>
         public void RemoteTap(int seat, int hole, double oneWay)
         {
-            if (Puppet || Done || !Begun || Boards == null) return;
+            if (Puppet || Done || !Begun || Paused || Boards == null) return;   // paused: the board is frozen, so the tap is dropped
             if (seat < 0 || seat >= PlayerCount || hole < 0 || hole >= 9) return;
             var hv = Boards[seat][hole];
             if (hv.Hit) return;   // mashing: the first tap already took it
             double rewound = LagJudge.Rewind(Now, oneWay);
             if (hv.Whackable) WhackHole(seat, hv, claimT: rewound);
-            else if (hv.Visible && judges != null && rewound >= openedAt[seat, hole] && judges[seat].WasWhackable(hole, rewound))
+            // Late: only a critter that is sinking on its own (not one another seat took), and only if it
+            // was already up when the tap was made (so it can't land on a newly rising one).
+            else if (!hv.Up && hv.Visible && !hv.Taken && judges != null && rewound >= openedAt[seat, hole] && judges[seat].WasWhackable(hole, rewound))
                 WhackHole(seat, hv, late: true, claimT: rewound);
             else WhackHole(seat, hv);   // the normal miss
         }
@@ -111,6 +113,7 @@ namespace PlayMates
             if (raceHole < 0) return;
             int hole = raceHole;
             if (Done) { ResetRace(); return; }
+            if (Paused) return;   // stays pending until play resumes
             if (!race.TryResolve(Now, out int winner)) return;
             ResetRace();
             // The winner takes it (and sends the bomb, which ducks everyone else's with no late bop).
@@ -179,8 +182,18 @@ namespace PlayMates
         {
             if (hv.Hit) return;   // already bopped: a double tap is no tap
             TapOut?.Invoke(Array.IndexOf(Boards[ViewSeat], hv));
-            if (!hv.Whackable) PlayMiss(ViewSeat, hv);   // plainly empty: puff now, don't wait for the host
+            if (!hv.Whackable)
+            {
+                // Plainly empty: puff now, don't wait for the host (whose Miss for this tap is then skipped).
+                PlayMiss(ViewSeat, hv);
+                if (puffedAt == null) puffedAt = new float[9];
+                puffedAt[Array.IndexOf(Boards[ViewSeat], hv)] = Time.unscaledTime;
+            }
         }
+
+        /// <summary>How long after a local puff the host's Miss for the same hole is taken as that tap's echo.</summary>
+        const float PuffEcho = 0.4f;
+        float[] puffedAt;
 
         public void ApplyPop(int hole, Icons.Critter kind, int team, int ticks)
         {
@@ -220,7 +233,13 @@ namespace PlayMates
         public void ApplyMiss(int hole)
         {
             var hv = ViewHole(hole);
-            if (hv != null) PlayMiss(ViewSeat, hv);
+            if (hv == null) return;
+            if (puffedAt != null && puffedAt[hole] > 0 && Time.unscaledTime - puffedAt[hole] < PuffEcho)
+            {
+                puffedAt[hole] = 0;   // the echo of a tap this phone already puffed for
+                return;
+            }
+            PlayMiss(ViewSeat, hv);
         }
 
         /// <summary>The host's scores (every seat), seconds left, hurry flag, this seat's streak and the leader.</summary>

@@ -44,6 +44,8 @@ namespace PlayMates
         /// of ducking back down (a short grace, so a tap on a mole you can clearly see still counts).</summary>
         public bool Whackable => !Hit && ((Up && upTime >= MinShowSeconds) || (grace && rise > GraceRise && dur > 0 && to == 0));
         bool grace = true;   // false once another board's player has taken this critter
+        /// <summary>Another board's player took this critter (it ducked with no grace): no late bop.</summary>
+        public bool Taken => !grace;
         const float GraceRise = 0.5f;   // the duck eases in, so this is the first ~0.13 s of the 0.18 s sink
         /// <summary>A mole can't be hit until it has been showing this long (~4 frames at 60 fps): no hitting
         /// it on the frame it pops, before anyone can see it. The rise eases out fast, so it is well up by then.</summary>
