@@ -153,5 +153,38 @@ namespace PlayMates.Net.Tests
             Assert.AreEqual(0.10, c.Rtt, 1e-9);
             Assert.AreEqual(10.0, c.Offset, 1e-9);
         }
+
+        [Test]
+        public void Discovery_parses_json()
+        {
+            const string json = "[" +
+                "{\"name\":\"Dad's game\",\"ip\":\"192.168.1.20\",\"port\":7777,\"txt\":\"players=2/4;v=1;n=Dad\"}," +
+                "{\"name\":\"Mum \\\"the\\\" game\",\"ip\":\"192.168.1.21\",\"port\":7778,\"txt\":\"garbage;players=x\"}," +
+                "{\"name\":\"No IP\",\"ip\":\"not-an-ip\",\"port\":1,\"txt\":\"v=1\"}" +
+                "]";
+            var games = FoundGame.Parse(json);
+            Assert.AreEqual(2, games.Count);
+
+            var a = games[0];
+            Assert.AreEqual("Dad's game", a.Name);
+            Assert.AreEqual(IPAddress.Parse("192.168.1.20"), a.Ip);
+            Assert.AreEqual(7777, a.Port);
+            Assert.AreEqual(2, a.Players);
+            Assert.AreEqual(4, a.Max);
+            Assert.AreEqual(1, a.Version);
+            Assert.AreEqual("Dad", a.HostName);
+
+            var b = games[1];
+            Assert.AreEqual("Mum \"the\" game", b.Name);
+            Assert.AreEqual(7778, b.Port);
+            Assert.AreEqual(0, b.Players);
+            Assert.AreEqual(4, b.Max);
+            Assert.AreEqual(0, b.Version);
+
+            Assert.AreEqual(0, FoundGame.Parse("").Count);
+            Assert.AreEqual(0, FoundGame.Parse(null).Count);
+            Assert.AreEqual(0, FoundGame.Parse("[").Count);
+            Assert.AreEqual(0, FoundGame.Parse("[]").Count);
+        }
     }
 }
