@@ -142,6 +142,7 @@ namespace PlayMates
             var intro = GameIntro.Create(screens, game, PlayerCount);
             intro.Back += () => Go(ShowHome);
             intro.Play += difficulty => { ResetSeries(); Go(() => ShowGame(game, difficulty)); };
+            intro.Wifi += () => Go(() => ShowWifi(game));
             Swap(intro);
         }
 
@@ -160,13 +161,15 @@ namespace PlayMates
         // ── Wi-Fi ─────────────────────────────────────────────────────────────────────
 
         /// <summary>
-        /// The Wi-Fi screens for a game (host or join, the lobby, waiting). Task 7 builds them; until then
-        /// this is the game's intro, so the flow (lobby, a lost host, a joiner leaving) has somewhere to land.
+        /// The Wi-Fi screens for a game (host or join, your name, the lobby, waiting). Every Wi-Fi exit lands
+        /// here (the lobby after a round, a lost host, a joiner leaving); back goes to the game's intro.
         /// </summary>
         public void ShowWifi(GameInfo game)
         {
             wifiGame = game;
-            ShowIntro(game);
+            var screen = WifiScreen.Create(screens, game, Wifi);
+            screen.Back += () => Go(() => ShowIntro(game));
+            Swap(screen);
         }
 
         bool InWifiRound => Current is GameHost gh && gh.Net != null;
@@ -205,12 +208,14 @@ namespace PlayMates
         {
             if (choice == WifiSession.ToLobby) GoWifi(() => ShowWifi(wifiGame));
             else if (choice == WifiSession.EndGame && InWifiRound) GoWifi(ShowHome);
+            else if (choice == WifiSession.EndGame && Current is WifiScreen) GoWifi(() => ShowIntro(wifiGame));   // the host closed the lobby
         }
 
         /// <summary>The Wi-Fi game ended under us (the host left, or this joiner slept): back to the Wi-Fi screens.</summary>
         void OnWifiProblem(string text)
         {
             if (InWifiRound) GoWifi(() => ShowWifi(wifiGame));
+            else if (Current is WifiScreen screen) screen.ShowProblem(text);   // in the lobby, joining or waiting
         }
 
         /// <summary>A sleeping host pauses everyone; a joiner that goes to the background leaves.</summary>

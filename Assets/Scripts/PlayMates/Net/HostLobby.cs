@@ -104,6 +104,13 @@ namespace PlayMates.Net
             _seats[seat] = new SeatInfo { Name = "" };
         }
 
+        /// <summary>A person's new name (cleaned). Only a person's seat has a name to change.</summary>
+        public void Rename(int seat, string name)
+        {
+            if (seat < 0 || seat >= MaxSeats || _seats[seat].State != Human) return;
+            _seats[seat].Name = NetNames.Clean(name);
+        }
+
         /// <summary>Highest handicap a seat may ask for (PRO); a bot is a seat state, not a level.</summary>
         public const byte MaxLevel = 2;
 

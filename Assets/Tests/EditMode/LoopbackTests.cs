@@ -411,6 +411,29 @@ namespace PlayMates.Net.Tests
         }
 
         [Test]
+        public void Host_rename_reaches_the_joiner()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Seat == 1 && a.HasLobby, a), "Ann never seated");
+                host.Rename(0, "  Dad;=  ");
+                host.Rename(2, "Nobody");   // an empty seat has no name to change
+                Assert.IsTrue(Pump(host, () => a.Lobby.Seats[0].Name == "Dad", a), "the new name never arrived");
+                Assert.AreEqual("", a.Lobby.Seats[2].Name);
+                Assert.AreEqual(HostLobby.Empty, host.Lobby.Seats[2].State);
+            }
+            finally
+            {
+                a?.Leave(); host.Stop();
+            }
+        }
+
+        [Test]
         public void Person_cannot_be_removed_mid_round()
         {
             var host = new HostSession("Host");

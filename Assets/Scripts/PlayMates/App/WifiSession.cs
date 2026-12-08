@@ -42,6 +42,9 @@ namespace PlayMates
             set { PlayerPrefs.SetString(NamePref, NetNames.Clean(value)); PlayerPrefs.Save(); }
         }
 
+        /// <summary>True once the player has given a name (the Wi-Fi screens ask for it the first time).</summary>
+        public bool HasName => NameOverride != null || PlayerPrefs.HasKey(NamePref);
+
         /// <summary>Host side (null unless hosting): the lobby, the per-seat links, the relay's send.</summary>
         public HostSession Host { get; private set; }
         /// <summary>Joiner side (null unless joining): the host's link, this phone's seat.</summary>
@@ -152,7 +155,7 @@ namespace PlayMates
         {
             if (!Net.JoinCode.TryResolve(typed, LocalAddress.Find(), out var ip))
             {
-                Report("That code doesn't look right. It's two numbers, like 47-12.");
+                Report(Friendly(JoinerSession.NoConnect));
                 return;
             }
             StartJoin(ip, NetHost.FirstPort, NetHost.LastPort);
@@ -168,6 +171,7 @@ namespace PlayMates
         void StartJoin(IPAddress ip, int firstPort, int lastPort)
         {
             Shutdown();
+            joinedIp = ip; joinedFirst = firstPort; joinedLast = lastPort;
             Joiner = new JoinerSession(MyName, Application.version);
             Joiner.LobbyChanged += OnJoinerLobbyChanged;
             Joiner.Ended += OnJoinerEnded;
@@ -180,6 +184,23 @@ namespace PlayMates
         }
 
         void OnJoinerLobbyChanged() => LobbyChanged?.Invoke();
+
+        IPAddress joinedIp;
+        int joinedFirst, joinedLast;
+
+        /// <summary>
+        /// A new name for this player, saved and shown to everyone. The host renames its own seat; a joiner
+        /// (there's no rename message) leaves and joins the same game again under the new name, between rounds.
+        /// </summary>
+        public void Rename(string name)
+        {
+            MyName = name;
+            if (Host != null) { Host.Rename(0, MyName); return; }
+            if (Joiner != null && joinedIp != null && !RoundLive) StartJoin(joinedIp, joinedFirst, joinedLast);
+        }
+
+        /// <summary>Forgets <see cref="LastProblem"/> once a screen has shown it.</summary>
+        public void ClearProblem() => LastProblem = null;
 
         /// <summary>Joiner: asks for a handicap for this phone's seat. Host: sets its own.</summary>
         public void SetMyLevel(byte level)
@@ -195,17 +216,17 @@ namespace PlayMates
             Report(Friendly(why));
         }
 
-        /// <summary>Words for a joiner's session ending.</summary>
+        /// <summary>Words for a joiner's session ending (unknown reasons read as "Couldn't find that game").</summary>
         public static string Friendly(string why)
         {
             switch (why)
             {
-                case "update": return "Your app and the host's don't match. Update Huddle Up on both phones.";
+                case "update": return "Please update Huddle Up";
                 case "full": return "That game is full.";
-                case "inround": return "They're in the middle of a round. Try again in a moment.";
+                case "inround": return "Round in progress, try after this round";
                 case "removed": return "The host took you out of the game.";
-                case JoinerSession.NoConnect: return "Couldn't reach that game. Check the code, and that you're on the same Wi-Fi.";
-                default: return "The game ended";
+                case JoinerSession.Lost: return "The game ended";
+                default: return "Couldn't find that game";
             }
         }
 

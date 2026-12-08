@@ -86,6 +86,7 @@ namespace PlayMates.Net
         public void SetDifficulty(byte difficulty) { Lobby.Difficulty = difficulty; BroadcastLobby(); }
         public void SetTeams(bool teams) { Lobby.Teams = teams; BroadcastLobby(); }
         public void SetLevel(int seat, byte level) { Lobby.SetLevel(seat, level); BroadcastLobby(); }
+        public void Rename(int seat, string name) { Lobby.Rename(seat, name); BroadcastLobby(); }
 
         /// <summary>Clears a seat. A person there is told "removed" and their link closed.
         /// Not during a round: a seat leaves a round only by dropping (and a bot takes over).</summary>

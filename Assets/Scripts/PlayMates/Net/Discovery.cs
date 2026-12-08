@@ -238,9 +238,17 @@ namespace PlayMates.Net
 #endif
         }
 
+#if UNITY_EDITOR
+        /// <summary>Editor only: games for <see cref="Found"/> to return (previews of the join list). Null when unused.</summary>
+        public static List<FoundGame> FakeFound;
+#endif
+
         /// <summary>Games resolved so far (poll it, e.g. twice a second, while browsing).</summary>
         public static List<FoundGame> Found()
         {
+#if UNITY_EDITOR
+            if (FakeFound != null) return new List<FoundGame>(FakeFound);
+#endif
 #if UNITY_IOS && !UNITY_EDITOR
             IntPtr p = hu_browse_json();
             if (p == IntPtr.Zero) return new List<FoundGame>();

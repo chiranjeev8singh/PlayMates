@@ -82,6 +82,61 @@ namespace PlayMates
             p.Line(c, c + new Vector2(s * 0.15f, 0), s * 0.09f, col);
         }
 
+        /// <summary>Wi-Fi: a dot with two rounded arcs fanning up from it.</summary>
+        public static void Wifi(Painter p, Rect r, Color col)
+        {
+            float s = S(r), w = s * 0.1f;
+            var c = r.center + new Vector2(0, -s * 0.24f);
+            p.Circle(c, s * 0.075f, col);
+            const float a0 = Mathf.PI * 0.25f, a1 = Mathf.PI * 0.75f;
+            foreach (float rad in new[] { s * 0.27f, s * 0.46f })
+                p.Polyline(Painter.EllipsePoints(c, rad, rad, a0, a1, 20), w, col);   // round ends and joints
+        }
+
+        /// <summary>A tick (✓).</summary>
+        public static void Tick(Painter p, Rect r, Color col)
+        {
+            float s = S(r), w = s * 0.12f;
+            var c = r.center;
+            Vector2 a = c + new Vector2(-s * 0.22f, s * 0.01f), b = c + new Vector2(-s * 0.06f, -s * 0.15f), d = c + new Vector2(s * 0.24f, s * 0.17f);
+            p.Line(a, b, w, col);
+            p.Line(b, d, w, col);
+            foreach (var q in new[] { a, b, d }) p.Circle(q, w / 2, col);
+        }
+
+        /// <summary>A small cross (×), for removing things.</summary>
+        public static void Cross(Painter p, Rect r, Color col)
+        {
+            float s = S(r), d = s * 0.17f, w = s * 0.12f;
+            var c = r.center;
+            p.Line(c + new Vector2(-d, -d), c + new Vector2(d, d), w, col);
+            p.Line(c + new Vector2(-d, d), c + new Vector2(d, -d), w, col);
+        }
+
+        /// <summary>Backspace: a left-pointing tag with a cross in it.</summary>
+        public static void Backspace(Painter p, Rect r, Color col, Color hole)
+        {
+            float s = S(r);
+            var c = r.center;
+            Vector2 P(float x, float y) => c + new Vector2(x, y) * s;
+            p.Polygon(new[] { P(-0.34f, 0), P(-0.14f, 0.2f), P(0.3f, 0.2f), P(0.3f, -0.2f), P(-0.14f, -0.2f) }, col, P(0.05f, 0));
+            Cross(p, new Rect(c.x - s * 0.17f + s * 0.06f, c.y - s * 0.17f, s * 0.34f, s * 0.34f), hole);
+        }
+
+        /// <summary>A pencil (rename): a tilted rounded body with a pointed tip.</summary>
+        public static void Pencil(Painter p, Rect r, Color col)
+        {
+            float s = S(r), w = s * 0.2f;
+            var c = r.center;
+            var dir = new Vector2(1, 1).normalized;   // tip at the bottom left
+            var tip = c - dir * s * 0.34f;
+            var start = c - dir * s * 0.14f;
+            p.Line(start, c + dir * s * 0.3f, w, col);
+            p.Circle(c + dir * s * 0.3f, w / 2, col);
+            var n = new Vector2(-dir.y, dir.x) * (w / 2);
+            p.Polygon(new[] { start + n, tip, start - n }, col);
+        }
+
         /// <summary>One seat dot: a player-colour disc on a white halo.</summary>
         public static void SeatDot(Painter p, Vector2 c, float r, Color col, Color? halo = null)
         {

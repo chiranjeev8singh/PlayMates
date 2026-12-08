@@ -13,13 +13,17 @@ namespace PlayMates
     {
         public event Action Back;
         public event Action<int> Play;
+        /// <summary>PLAY ON SEPARATE PHONES (Whack-a-Mole only): host or join a Wi-Fi game.</summary>
+        public event Action Wifi;
         public int Difficulty { get; private set; } = 1;
         public GameInfo Info { get; private set; }
         public Pressable PlayButton { get; private set; }
+        /// <summary>The Wi-Fi button under PLAY (null for games without Wi-Fi play).</summary>
+        public Pressable WifiButton { get; private set; }
 
-        static readonly string[] Levels = { "EASY", "NORMAL", "HARD" };
+        internal static readonly string[] Levels = { "EASY", "NORMAL", "HARD" };
         static readonly Icons.Mood[] Moods = { Icons.Mood.Happy, Icons.Mood.Cool, Icons.Mood.Fierce };
-        static Color LevelColor(int k) => k switch { 0 => Palette.Hex(0x3DBE7A), 1 => Palette.Hex(0xF5A623), _ => Palette.Hex(0xF25F5C) };
+        internal static Color LevelColor(int k) => k switch { 0 => Palette.Hex(0x3DBE7A), 1 => Palette.Hex(0xF5A623), _ => Palette.Hex(0xF25F5C) };
 
         /// <summary>Where the colour header ends (fraction of the height from the bottom): it takes the top 44%.</summary>
         const float Split = 0.56f;
@@ -56,6 +60,9 @@ namespace PlayMates
         {
             this.players = players;
             var col = Info.Color;
+            // Whack-a-Mole also plays across phones: its lower half makes room for a second button under
+            // PLAY by closing up the gaps (every element keeps its size).
+            bool wifi = Info.Id == "whack";
             UI.Box(root, Palette.Paper, 0, "Background");
 
             // ── Top: the game's colour panel ─────────────────────────────────────────
@@ -144,7 +151,7 @@ namespace PlayMates
                 name.rectTransform.Stretch(48, 0, 0, 0);
             }
 
-            float y = -96;
+            float y = wifi ? -88 : -96;
             if (Info.HasDifficulty)
             {
                 // The face sits on a white disc so every level colour reads on the light background.
@@ -202,7 +209,7 @@ namespace PlayMates
             chips.anchorMin = chips.anchorMax = new Vector2(0.5f, 0);
             chips.pivot = new Vector2(0.5f, 0);
             chips.sizeDelta = new Vector2(560, 56);
-            chips.anchoredPosition = new Vector2(0, 196);
+            chips.anchoredPosition = new Vector2(0, wifi ? 216 : 196);
             if (!string.IsNullOrEmpty(Info.Chip))
             {
                 var c1 = UI.Rect("Target", chips);
@@ -265,7 +272,7 @@ namespace PlayMates
             playRT.anchorMin = playRT.anchorMax = new Vector2(0.5f, 0);
             playRT.pivot = new Vector2(0.5f, 0);
             playRT.sizeDelta = new Vector2(360, 124);
-            playRT.anchoredPosition = new Vector2(-20, 46);
+            playRT.anchoredPosition = new Vector2(-20, wifi ? 80 : 46);
             PlayButton = UI.Button(playRT, "PLAY", Palette.Hex(0x3DBE7A), 64, 62, 10, "Button");
             PlayButton.Clicked += () =>
             {
@@ -280,9 +287,35 @@ namespace PlayMates
             helpRT.anchorMin = helpRT.anchorMax = new Vector2(0.5f, 0);
             helpRT.pivot = new Vector2(0, 0);
             helpRT.sizeDelta = new Vector2(100, 104);
-            helpRT.anchoredPosition = new Vector2(180, 56);
+            helpRT.anchoredPosition = new Vector2(180, wifi ? 90 : 56);
             var help = UI.Button(helpRT, "?", Palette.Ink, 64, 50, 6, "Button");
             help.Clicked += () => ShowHelp(root);
+
+            if (wifi) BuildWifiButton(safeBottom);
+        }
+
+        /// <summary>The secondary pill under PLAY and "?": a white face, a Wi-Fi glyph and an Ink label.</summary>
+        void BuildWifiButton(RectTransform parent)
+        {
+            var rt = UI.Rect("Wifi", parent);
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0);
+            rt.pivot = new Vector2(0.5f, 0);
+            rt.sizeDelta = new Vector2(480, 66);
+            rt.anchoredPosition = new Vector2(40, 4);   // spans PLAY and "?" above it
+            WifiButton = UI.Button(rt, null, Palette.Cream, 0, 33, 6, "Button");
+            const string text = "PLAY ON SEPARATE PHONES";
+            var label = UI.Text(WifiButton.Content, text, 28, Palette.Ink, TextLook.Plain, "Label");
+            const float glyph = 44, gap = 8;
+            float w = label.GetPreferredValues(text).x;
+            label.rectTransform.Stretch(glyph + gap, 0, 0, 0);
+            label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            label.rectTransform.sizeDelta = new Vector2(w, 50);
+            label.rectTransform.anchoredPosition = new Vector2((glyph + gap) / 2, 0);
+            var icon = UI.Shape(WifiButton.Content, (p, r) => Glyphs.Wifi(p, r, Palette.Ink), "Glyph");
+            icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            icon.rectTransform.sizeDelta = new Vector2(glyph, glyph);
+            icon.rectTransform.anchoredPosition = new Vector2(-(w + gap) / 2, 2);
+            WifiButton.Clicked += () => Wifi?.Invoke();
         }
 
         /// <summary>Series length: best of 1, 3 or 5. Public for tests.</summary>
