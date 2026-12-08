@@ -100,6 +100,8 @@ namespace PlayMates
         public int ViewSeat = -1;
         /// <summary>True if this phone shows <paramref name="seat"/>'s board (always, on one phone).</summary>
         public bool Shows(int seat) => ViewSeat < 0 || seat == ViewSeat;
+        /// <summary>Seconds (game time) from Init to the first "3". Wi-Fi sets it so every phone counts down together.</summary>
+        public float CountdownDelay = 0.35f;
         /// <summary>Each zone fills the screen like solo: one player, or one seat per phone on Wi-Fi.</summary>
         protected bool SoloLayout => PlayerCount == 1 || ViewSeat >= 0;
 
@@ -180,7 +182,7 @@ namespace PlayMates
 
         IEnumerator Countdown()
         {
-            yield return new WaitForSeconds(0.35f);   // let the transition open first
+            yield return new WaitForSeconds(CountdownDelay);   // let the transition open first
             int n = PlayerCount;
             var groups = new RectTransform[n];
             var labels = new TextMeshProUGUI[n];

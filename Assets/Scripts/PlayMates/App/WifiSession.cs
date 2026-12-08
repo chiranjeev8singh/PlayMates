@@ -11,7 +11,7 @@ namespace PlayMates
     /// The Wi-Fi game this phone is in, as host or joiner. Owns the network (a <see cref="HostSession"/>
     /// or a <see cref="JoinerSession"/>, plus Bonjour), pumps it every frame, and tells the screens about
     /// the lobby and any trouble in friendly words. Lives on the AppRoot object.
-    /// Rounds (start, pause, results, after-round choices) are added on top of this in Task 6b.
+    /// Rounds (start, pause, results, after-round choices) are in WifiSession.Rounds.cs.
     /// </summary>
     public partial class WifiSession : MonoBehaviour
     {
@@ -105,13 +105,15 @@ namespace PlayMates
             catch (SocketException)
             {
                 host.Stop();
-                Problem?.Invoke("Couldn't start a game on this Wi-Fi. Try again in a moment.");
+                Report("Couldn't start a game on this Wi-Fi. Try again in a moment.");
                 return;
             }
             Host = host;
             Host.LobbyChanged += OnHostLobbyChanged;
             Host.SeatMessage += HostMessage;
+            Host.SeatLeft += OnSeatLeft;
             Current = Role.Host;
+            LastProblem = null;
 
             var me = LocalAddress.Find();
             Code = IPAddress.IsLoopback(me) ? me.ToString() : Net.JoinCode.FromAddress(me);
@@ -150,7 +152,7 @@ namespace PlayMates
         {
             if (!Net.JoinCode.TryResolve(typed, LocalAddress.Find(), out var ip))
             {
-                Problem?.Invoke("That code doesn't look right. It's two numbers, like 47-12.");
+                Report("That code doesn't look right. It's two numbers, like 47-12.");
                 return;
             }
             StartJoin(ip, NetHost.FirstPort, NetHost.LastPort);
@@ -170,7 +172,10 @@ namespace PlayMates
             Joiner.LobbyChanged += OnJoinerLobbyChanged;
             Joiner.Ended += OnJoinerEnded;
             Joiner.Message += JoinerMessage;
+            Joiner.RoundStart += OnJoinerRoundStart;
+            Joiner.PausedChanged += OnJoinerPaused;
             Current = Role.Joiner;
+            LastProblem = null;
             Joiner.Connect(ip, firstPort, lastPort);
         }
 
@@ -187,7 +192,7 @@ namespace PlayMates
         {
             Shutdown();
             LobbyChanged?.Invoke();
-            Problem?.Invoke(Friendly(why));
+            Report(Friendly(why));
         }
 
         /// <summary>Words for a joiner's session ending.</summary>
@@ -241,6 +246,8 @@ namespace PlayMates
                 j.Ended -= OnJoinerEnded;
                 j.LobbyChanged -= OnJoinerLobbyChanged;
                 j.Message -= JoinerMessage;
+                j.RoundStart -= OnJoinerRoundStart;
+                j.PausedChanged -= OnJoinerPaused;
                 j.Leave();
             }
             if (Host != null)
@@ -249,6 +256,7 @@ namespace PlayMates
                 Host = null;
                 h.LobbyChanged -= OnHostLobbyChanged;
                 h.SeatMessage -= HostMessage;
+                h.SeatLeft -= OnSeatLeft;
                 h.Stop();
             }
             if (advertisedName != null) Discovery.StopAdvertise();
@@ -256,6 +264,8 @@ namespace PlayMates
             advertisedPlayers = -1;
             Code = null;
             Current = Role.None;
+            EndRound();
+            PausedForAll = false;
         }
 
         void OnDestroy()
@@ -291,6 +301,7 @@ namespace PlayMates
             double now = NetClock.Now;
             Host?.Pump(now);
             Joiner?.Pump(now);
+            RoundUpdate();
             if (browsing && now >= nextBrowsePoll)
             {
                 nextBrowsePoll = now + 0.5;
@@ -298,25 +309,48 @@ namespace PlayMates
             }
         }
 
-        // ── Message dispatch: the round's messages are added here in Task 6b ─────────
+        // ── Message dispatch (the rounds themselves are in WifiSession.Rounds.cs) ────
 
         /// <summary>Host: a seated joiner's message the session didn't handle (Tap, PauseReq).</summary>
         void HostMessage(int seat, NetReader m)
         {
             switch (m.Type)
             {
-                // 6b: case Msg.Tap, case Msg.PauseReq
-                default: break;
+                case Msg.Tap:
+                    var tap = Tap.Read(m);
+                    if (!RoundLive || Round == null || !Round.IsHost) break;
+                    // Judged as of when it was made: the host's measured one-way trip (never its Clock.Offset).
+                    var link = Host.Links[seat];
+                    RoundGame.RemoteTap(seat, tap.Hole, link != null ? link.Clock.OneWay : 0);
+                    break;
+                case Msg.PauseReq:
+                    RequestPause();
+                    break;
             }
         }
 
-        /// <summary>Joiner: a host message the session didn't handle (the round's).</summary>
+        /// <summary>Joiner: a host message the session didn't handle (the round's; Start and Paused come as events).</summary>
         void JoinerMessage(NetReader m)
         {
             switch (m.Type)
             {
-                // 6b: case Msg.Start, Board, Hud, Bomb, RoundEnd, Paused, After
-                default: break;
+                case Msg.Board:
+                    JoinerBoard(Board.Read(m));
+                    break;
+                case Msg.Hud:
+                    var hud = Hud.Read(m);
+                    if (RoundLive) RoundGame.ApplyHud(hud.Scores, hud.Secs, hud.Hurry, hud.Streak, hud.Leader);
+                    break;
+                case Msg.Bomb:
+                    var bomb = Bomb.Read(m);
+                    if (RoundLive) RoundGame.ApplyBomb(bomb.From, bomb.To);
+                    break;
+                case Msg.RoundEnd:
+                    JoinerRoundEnd(RoundEnd.Read(m));
+                    break;
+                case Msg.After:
+                    JoinerAfter(Net.After.Read(m).Choice);
+                    break;
             }
         }
     }

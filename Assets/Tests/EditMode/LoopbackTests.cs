@@ -339,6 +339,136 @@ namespace PlayMates.Net.Tests
             finally { d?.Leave(); host.Stop(); }
         }
 
+        [Test]
+        public void Round_start_closes_gaps_and_tells_each_joiner_its_seat()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null, b = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Seat == 1, a), "Ann never seated");
+                b = new JoinerSession("Bob", "1");
+                b.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => b.Seat == 2, a, b), "Bob never seated");
+                host.AddBot();   // seat 3
+                a.Leave();
+                Assert.IsTrue(Pump(host, () => host.Lobby.Seats[1].State == HostLobby.Empty, b), "Ann never left");
+
+                Start got = default; bool heard = false;
+                b.RoundStart += (s, at) => { got = s; heard = true; };
+                int players = host.BeginRound(1.0, out float delay);
+
+                // [Host, empty, Bob, Bot] plays as [Host, Bob, Bot]: seats 0..n-1 with no gap.
+                Assert.AreEqual(3, players);
+                Assert.IsTrue(host.Lobby.InRound);
+                Assert.AreEqual("Bob", host.Lobby.Seats[1].Name);
+                Assert.AreEqual(HostLobby.Bot, host.Lobby.Seats[2].State);
+                Assert.AreEqual(HostLobby.Empty, host.Lobby.Seats[3].State);
+                Assert.IsNotNull(host.Links[1]); Assert.IsNull(host.Links[2]); Assert.IsNull(host.Links[3]);
+                Assert.GreaterOrEqual(delay, 1.0f);
+
+                Assert.IsTrue(Pump(host, () => heard, b), "Bob never heard Start");
+                Assert.AreEqual(1, got.YourSeat);
+                Assert.AreEqual(3, got.Players);
+                Assert.AreEqual(delay, got.DelaySeconds, 1e-6);
+                Assert.AreEqual(1, b.Seat, "the joiner takes its new seat");
+                Assert.AreEqual("Bob", b.Lobby.Seats[1].Name, "the lobby came before Start");
+
+                // Bob's taps now come from seat 1.
+                int tapSeat = -1;
+                host.SeatMessage += (s, m) => { if (m.Type == Msg.Tap) tapSeat = s; };
+                b.Link.Send(Frames.Tap(4));
+                Assert.IsTrue(Pump(host, () => tapSeat >= 0, b), "tap never arrived");
+                Assert.AreEqual(1, tapSeat);
+            }
+            finally
+            {
+                a?.Leave(); b?.Leave(); host.Stop();
+            }
+        }
+
+        [Test]
+        public void Level_asked_before_welcome_is_kept()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                a.Connect(IPAddress.Loopback, port);
+                a.SetLevel(2);   // before the Welcome: remembered, sent once seated
+                Assert.IsTrue(Pump(host, () => host.Lobby.Seats[1].Level == 2 && a.HasLobby && a.Lobby.Seats[1].Level == 2, a),
+                    "the early level was lost");
+            }
+            finally
+            {
+                a?.Leave(); host.Stop();
+            }
+        }
+
+        [Test]
+        public void Person_cannot_be_removed_mid_round()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Seat == 1, a), "Ann never seated");
+                host.BeginRound(1.0, out _);
+                host.RemoveSeat(1);
+                Pump(host, () => false, a);   // 3 s: nothing must change
+                Assert.AreEqual(JoinerSession.Phase.In, a.Current);
+                Assert.AreEqual(HostLobby.Human, host.Lobby.Seats[1].State);
+                Assert.IsTrue(host.IsRemote(1));
+            }
+            finally
+            {
+                a?.Leave(); host.Stop();
+            }
+        }
+
+        [Test]
+        public void Paused_host_keeps_joiners_waiting_past_the_silence_limit()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Seat == 1, a), "Ann never seated");
+                bool? heard = null;
+                a.PausedChanged += on => heard = on;
+                host.SetPaused(true);
+                Assert.IsTrue(Pump(host, () => a.HostPaused, a), "Ann never heard the pause");
+                Assert.AreEqual(true, heard);
+
+                // The host's phone sleeps: nothing from it for longer than the silence limit.
+                var sw = Stopwatch.StartNew();
+                while (sw.Elapsed.TotalSeconds < NetLink.SilenceTimeout + 0.6) { a.Pump(NetClock.Now); Thread.Sleep(10); }
+                Assert.AreEqual(JoinerSession.Phase.In, a.Current, "a paused host must not count as gone");
+
+                // It wakes, forgives the quiet spell, and resumes.
+                host.Forgive();
+                host.SetPaused(false);
+                Assert.IsTrue(Pump(host, () => !a.HostPaused, a), "Ann never heard the resume");
+                Assert.IsTrue(host.IsRemote(1));
+                Assert.AreEqual(false, heard);
+            }
+            finally
+            {
+                a?.Leave(); host.Stop();
+            }
+        }
+
         static bool Pump(HostSession host, Func<bool> cond, params JoinerSession[] joiners)
         {
             return WaitFor(() =>

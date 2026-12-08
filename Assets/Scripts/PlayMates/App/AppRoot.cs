@@ -38,12 +38,25 @@ namespace PlayMates
         /// <summary>Rounds won in the current series, per player. Reset when PLAY starts a new series.</summary>
         public int[] SeriesWins { get; private set; } = new int[4];
         public void ResetSeries() => SeriesWins = new int[4];
+        /// <summary>Wi-Fi: the host's count of round wins, the same on every phone (session and series alike).</summary>
+        public void SetWins(int[] wins)
+        {
+            var w = new int[4];
+            for (int i = 0; i < w.Length && wins != null && i < wins.Length; i++) w[i] = wins[i];
+            SessionWins = w;
+            SeriesWins = (int[])w.Clone();
+            winsForCount = -1;   // the next one-phone game starts its own count
+        }
         /// <summary>Rounds a player needs to take the series.</summary>
         public int WinsNeeded => BestOf / 2 + 1;
         /// <summary>The id of the game played last (for the "LAST PLAYED" tag on Home).</summary>
         public static string LastPlayed => PlayerPrefs.GetString("pm.last", "");
 
         RectTransform screens;
+
+        /// <summary>This phone's Wi-Fi game (idle unless hosting or joining).</summary>
+        public WifiSession Wifi { get; private set; }
+        GameInfo wifiGame;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -78,6 +91,11 @@ namespace PlayMates
 
             screens = UI.Rect("Screens", Canvas).Stretch();
             Wipe = Transition.Create(Canvas);
+
+            Wifi = gameObject.AddComponent<WifiSession>();
+            Wifi.RoundStarting += OnWifiRound;
+            Wifi.AfterChosen += OnWifiAfter;
+            Wifi.Problem += OnWifiProblem;
 
             if (FindAnyObjectByType<EventSystem>() == null)
             {
@@ -138,5 +156,67 @@ namespace PlayMates
             host.ChangeSetup += () => Go(() => ShowIntro(game));
             Swap(host);
         }
+
+        // ── Wi-Fi ─────────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// The Wi-Fi screens for a game (host or join, the lobby, waiting). Task 7 builds them; until then
+        /// this is the game's intro, so the flow (lobby, a lost host, a joiner leaving) has somewhere to land.
+        /// </summary>
+        public void ShowWifi(GameInfo game)
+        {
+            wifiGame = game;
+            ShowIntro(game);
+        }
+
+        bool InWifiRound => Current is GameHost gh && gh.Net != null;
+
+        /// <summary>Wi-Fi screen changes come from the network, so one can land mid-wipe (which
+        /// <see cref="Go"/> would drop): wait for the wipe to finish instead.</summary>
+        void GoWifi(System.Action swap)
+        {
+            if (Current == null || !Wipe.Busy) { Go(swap); return; }
+            StartCoroutine(AfterWipe(swap));
+        }
+
+        System.Collections.IEnumerator AfterWipe(System.Action swap)
+        {
+            while (Wipe.Busy) yield return null;
+            Go(swap);
+        }
+
+        /// <summary>A Wi-Fi round is starting: this phone's own board, as host or joiner (a rematch reuses the screen).</summary>
+        void OnWifiRound(StartInfo round)
+        {
+            wifiGame = round.Game;
+            bool Stale() => Wifi.Round != round || Wifi.Current == WifiSession.Role.None;   // it ended while the wipe ran
+            if (Current is GameHost gh && gh.Net != null)
+            {
+                GoWifi(() => { if (!gh) return; if (Stale()) ShowWifi(round.Game); else gh.NewRound(round); });
+                return;
+            }
+            GoWifi(() =>
+            {
+                if (Stale()) { ShowWifi(round.Game); return; }
+                var host = GameHost.CreateNet(screens, round, Wifi);
+                host.Closed += () => GoWifi(() => ShowWifi(round.Game));
+                Swap(host);
+            });
+        }
+
+        void OnWifiAfter(byte choice)
+        {
+            if (choice == WifiSession.ToLobby) GoWifi(() => ShowWifi(wifiGame));
+            else if (choice == WifiSession.EndGame && InWifiRound) GoWifi(ShowHome);
+        }
+
+        /// <summary>The Wi-Fi game ended under us (the host left, or this joiner slept): back to the Wi-Fi screens.</summary>
+        void OnWifiProblem(string text)
+        {
+            if (InWifiRound) GoWifi(() => ShowWifi(wifiGame));
+        }
+
+        /// <summary>A sleeping host pauses everyone; a joiner that goes to the background leaves.</summary>
+        void OnApplicationPause(bool paused) => Wifi?.AppPaused(paused);
     }
 }

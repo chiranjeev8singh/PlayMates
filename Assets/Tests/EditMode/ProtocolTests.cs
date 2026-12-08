@@ -90,7 +90,9 @@ namespace PlayMates.Net.Tests
                 StatLines = new[] { "a ❤", "b", "c", "d" },
                 AwardSeats = new byte[] { 0, 1, 2, 3 },
                 AwardTitles = new[] { "Mole Master", "Mum ❤", "x", "y" },
-                Seconds = 9.25f
+                Seconds = 9.25f,
+                BestOf = 3,
+                Wins = new byte[] { 2, 0, 1, 0 }
             };
             w = new NetWriter(); re.Write(w);
             r = Rt(w.ToFrame(Msg.RoundEnd));
@@ -100,6 +102,8 @@ namespace PlayMates.Net.Tests
             CollectionAssert.AreEqual(re.AwardSeats, re2.AwardSeats);
             CollectionAssert.AreEqual(re.AwardTitles, re2.AwardTitles);
             Assert.AreEqual(9.25f, re2.Seconds);
+            Assert.AreEqual(3, re2.BestOf);
+            CollectionAssert.AreEqual(re.Wins, re2.Wins);
 
             w = new NetWriter(); new Paused { On = true }.Write(w);
             r = Rt(w.ToFrame(Msg.Paused)); Assert.IsTrue(Paused.Read(r).On);
@@ -156,6 +160,7 @@ namespace PlayMates.Net.Tests
             Assert.Throws<System.ArgumentException>(() => new RoundEnd { StatLines = new string[256] }.Write(new NetWriter()));
             Assert.Throws<System.ArgumentException>(() => new RoundEnd { AwardTitles = new string[256] }.Write(new NetWriter()));
             Assert.Throws<System.ArgumentException>(() => new RoundEnd { AwardSeats = new byte[256] }.Write(new NetWriter()));
+            Assert.Throws<System.ArgumentException>(() => new RoundEnd { Wins = new byte[256] }.Write(new NetWriter()));
         }
     }
 }

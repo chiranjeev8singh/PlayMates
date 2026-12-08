@@ -22,6 +22,14 @@ namespace PlayMates
         public bool[] Remote;
         /// <summary>Puppet only: a touch on hole h of this phone's board, for the host to judge.</summary>
         public Action<int> TapOut;
+        /// <summary>Wi-Fi: every seat's level (<see cref="SeatLevels"/>, Bot for a bot) from the host's lobby,
+        /// instead of this phone's saved ones. Null on one phone. Set before Init.</summary>
+        [NonSerialized] public int[] NetLevels;
+        /// <summary>Wi-Fi: 2v2 on or off as the host chose, instead of this phone's setting. Null on one phone.</summary>
+        [NonSerialized] public bool? NetTeams;
+
+        /// <summary>A person on this phone plays the seat (not a joiner elsewhere, nor, on a joiner, anyone else).</summary>
+        bool PlaysHere(int seat) => !(Remote != null && seat < Remote.Length && Remote[seat]) && (!Puppet || seat == ViewSeat);
 
         ScoreStrip strip;
         bool puppetHurry;
@@ -133,9 +141,9 @@ namespace PlayMates
         public void MakeBot(int seat)
         {
             if (levels == null || seat < 0 || seat >= PlayerCount || levels[seat] == SeatLevels.Bot) return;
+            if (PlaysHere(seat)) humans--;   // a remote seat was never counted as a hand here
             levels[seat] = SeatLevels.Bot;
             anyBot = true;
-            humans--;
         }
 
         /// <summary>Every seat's results line, for sending to the joiners.</summary>

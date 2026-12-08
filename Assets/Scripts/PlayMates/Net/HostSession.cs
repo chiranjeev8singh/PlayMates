@@ -87,10 +87,11 @@ namespace PlayMates.Net
         public void SetTeams(bool teams) { Lobby.Teams = teams; BroadcastLobby(); }
         public void SetLevel(int seat, byte level) { Lobby.SetLevel(seat, level); BroadcastLobby(); }
 
-        /// <summary>Clears a seat. A person there is told "removed" and their link closed.</summary>
+        /// <summary>Clears a seat. A person there is told "removed" and their link closed.
+        /// Not during a round: a seat leaves a round only by dropping (and a bot takes over).</summary>
         public void RemoveSeat(int seat)
         {
-            if (seat < 1 || seat >= HostLobby.MaxSeats) return;
+            if (seat < 1 || seat >= HostLobby.MaxSeats || Lobby.InRound) return;
             var l = _links[seat];
             _links[seat] = null;
             if (l != null)
@@ -100,6 +101,52 @@ namespace PlayMates.Net
             }
             Lobby.RemoveSeat(seat);
             BroadcastLobby();
+        }
+
+        // ── Rounds ───────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Starts a round: no more joining, the seats close up to 0..n-1 (each joiner hears its seat in
+        /// Start), the lobby goes out, then each joiner gets Start. Everyone begins the countdown
+        /// <paramref name="delay"/> s after this call (<paramref name="lead"/> plus the slowest one-way
+        /// trip, so the furthest phone hears in time). Returns the player count.
+        /// </summary>
+        public int BeginRound(double lead, out float delay)
+        {
+            Lobby.InRound = true;
+            var moved = Lobby.Compact();
+            var links = (NetLink[])_links.Clone();
+            for (int i = 0; i < _links.Length; i++) _links[i] = null;
+            for (int i = 0; i < links.Length; i++) if (links[i] != null && moved[i] >= 0) _links[moved[i]] = links[i];
+            int players = Lobby.Taken;
+            double slowest = 0;
+            for (int s = 1; s < players; s++) if (_links[s] != null) slowest = Math.Max(slowest, _links[s].Clock.OneWay);
+            delay = (float)(lead + slowest);
+            Paused = false;
+            BroadcastLobby();
+            for (int s = 1; s < players; s++)
+                SendTo(s, Frames.Start(new Start { Players = (byte)players, YourSeat = (byte)s, DelaySeconds = delay }));
+            return players;
+        }
+
+        /// <summary>Whether the host has paused everyone (joiners then wait however long the host is away).</summary>
+        public bool Paused { get; private set; }
+
+        /// <summary>Pauses or resumes every phone (sent only when it changes).</summary>
+        public void SetPaused(bool on)
+        {
+            if (Paused == on) return;
+            Paused = on;
+            Broadcast(Frames.Paused(on));
+        }
+
+        /// <summary>After this phone slept (app in the background): don't count the quiet spell against
+        /// the joiners, whose pings are still on their way in.</summary>
+        public void Forgive()
+        {
+            foreach (var l in _links) l?.Refresh();
+            foreach (var l in _waiting) l.Refresh();
+            for (int i = 0; i < _waitingSince.Count; i++) _waitingSince[i] = NetClock.Now;
         }
 
         // ── The loop ─────────────────────────────────────────────────────────────────

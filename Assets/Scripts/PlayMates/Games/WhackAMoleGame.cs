@@ -44,6 +44,10 @@ namespace PlayMates
         public override int ScoreTarget => Target;
         public HoleView[][] Boards { get; private set; }   // [player][hole]
         public int TicksLeft = PlayTicks;
+        /// <summary>Whole seconds left, as the timer pill shows them.</summary>
+        public int SecsLeft => Mathf.CeilToInt(TicksLeft / 10f);
+        /// <summary>The last 10 seconds: they tick and the timer pill lights up (a puppet takes the host's word).</summary>
+        public bool Hurry => Puppet ? puppetHurry : Begun && SecsLeft <= 10;
 
         ZoneHeader[] headers;
         float acc;
@@ -277,19 +281,19 @@ namespace PlayMates
             {
                 Scores = new int[PlayerCount];
                 shown = new int[PlayerCount];
-                teams = PlayerCount == 4 && AppRoot.Instance != null && AppRoot.Instance.Teams;
+                teams = NetTeams ?? (PlayerCount == 4 && AppRoot.Instance != null && AppRoot.Instance.Teams);
                 streaks = new int[PlayerCount];
                 taps = new int[PlayerCount]; good = new int[PlayerCount]; bad = new int[PlayerCount];
                 bombsHit = new int[PlayerCount]; golds = new int[PlayerCount]; bestStreak = new int[PlayerCount];
                 levels = new int[PlayerCount];
-                for (int s = 0; s < PlayerCount; s++) levels[s] = SeatLevels.Get(s, PlayerCount);
+                for (int s = 0; s < PlayerCount; s++) levels[s] = NetLevels != null ? NetLevels[s] : SeatLevels.Get(s, PlayerCount);
                 botAt = new float[PlayerCount][];
                 for (int s = 0; s < PlayerCount; s++)
                 {
                     botAt[s] = new float[9];
                     for (int h = 0; h < 9; h++) botAt[s][h] = -1;
                     if (levels[s] == SeatLevels.Bot) anyBot = true;
-                    else humans++;
+                    else if (PlaysHere(s)) humans++;   // Wi-Fi: only the hands on this phone
                 }
                 Boards = new HoleView[PlayerCount][];
                 Huds = headers = new ZoneHeader[PlayerCount];
@@ -346,8 +350,8 @@ namespace PlayMates
 
         void RefreshLabels()
         {
-            int secs = Mathf.CeilToInt(TicksLeft / 10f);
-            bool hurry = Puppet ? puppetHurry : Begun && secs <= 10;   // the last 10 seconds tick and the timer pill lights up
+            int secs = SecsLeft;
+            bool hurry = Hurry;
             // The timer only changes once a second; re-setting it every tick rebuilt its pill mesh 10x/s.
             bool timerChanged = secs != shownSecs || hurry != shownHurry;
             shownSecs = secs;

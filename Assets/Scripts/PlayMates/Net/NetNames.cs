@@ -70,5 +70,11 @@ namespace PlayMates.Net
         public static byte[] Board(Board m) => Make(Msg.Board, m.Write);
         public static byte[] Hud(Hud m) => Make(Msg.Hud, m.Write);
         public static byte[] Bomb(Bomb m) => Make(Msg.Bomb, m.Write);
+        public static byte[] Start(Start m) => Make(Msg.Start, m.Write);
+        public static byte[] Tap(int hole) => Make(Msg.Tap, new Tap { Hole = (byte)hole }.Write);
+        public static byte[] PauseReq() => Make(Msg.PauseReq, null);
+        public static byte[] Paused(bool on) => Make(Msg.Paused, new Paused { On = on }.Write);
+        public static byte[] After(byte choice) => Make(Msg.After, new After { Choice = choice }.Write);
+        public static byte[] RoundEnd(RoundEnd m) => Make(Msg.RoundEnd, m.Write);
     }
 }

@@ -26,6 +26,7 @@ namespace PlayMates.Net
         Task<NetLink> _connecting;
         IPAddress _ip;
         int _port, _lastPort;
+        int _wantLevel = -1;   // asked for before the Welcome: sent once seated
         double _connectStarted, _helloAt, _nextPing;
 
         public JoinerSession(string name, string appVersion)
@@ -50,6 +51,14 @@ namespace PlayMates.Net
         public event Action<string> Ended;
         /// <summary>A message from the host the session doesn't handle itself.</summary>
         public event Action<NetReader> Message;
+        /// <summary>A round is starting: the Start (whose YourSeat is now <see cref="Seat"/>) and the
+        /// NetClock time it was heard, for timing the countdown.</summary>
+        public event Action<Start, double> RoundStart;
+        /// <summary>The host paused (true) or resumed (false) everyone.</summary>
+        public event Action<bool> PausedChanged;
+        /// <summary>True while the host has everyone paused. Its phone may be asleep, so silence then
+        /// doesn't end the session (a closed connection still does).</summary>
+        public bool HostPaused { get; private set; }
 
         /// <summary>Connects to one known port.</summary>
         public void Connect(IPAddress ip, int port) => Connect(ip, port, port);
@@ -74,6 +83,7 @@ namespace PlayMates.Net
         public void SetLevel(byte level)
         {
             if (Current == Phase.In) Link?.Send(Frames.SetLevel(level));
+            else if (Current == Phase.Idle || Current == Phase.Connecting || Current == Phase.Waiting) _wantLevel = level;
         }
 
         /// <summary>Says goodbye (if connected) and closes. No <see cref="Ended"/> event. Safe to call twice.</summary>
@@ -97,7 +107,7 @@ namespace PlayMates.Net
             }
             if (Current == Phase.Over || Current == Phase.Idle) return;
 
-            l.Tick(now);
+            if (!HostPaused) l.Tick(now);   // a paused host's phone may be asleep: wait for it
             if (!l.Alive) { Finish(Current == Phase.In ? Lost : NoConnect); return; }
             if (Current == Phase.Waiting && now - _helloAt > AnswerTimeout) { Finish(NoConnect); return; }
             if (now >= _nextPing)
@@ -134,7 +144,22 @@ namespace PlayMates.Net
                     if (Current != Phase.Waiting) break;
                     Seat = Welcome.Read(m).Seat;
                     Current = Phase.In;
+                    if (_wantLevel >= 0) { Link.Send(Frames.SetLevel((byte)_wantLevel)); _wantLevel = -1; }
                     Welcomed?.Invoke(Seat);
+                    break;
+                case Msg.Start:
+                    if (Current != Phase.In) break;
+                    var start = Start.Read(m);
+                    Seat = start.YourSeat;   // the host closes up gaps at the start of a round
+                    HostPaused = false;
+                    RoundStart?.Invoke(start, now);
+                    break;
+                case Msg.Paused:
+                    if (Current != Phase.In) break;
+                    bool on = Paused.Read(m).On;
+                    if (on == HostPaused) break;
+                    HostPaused = on;
+                    PausedChanged?.Invoke(on);
                     break;
                 case Msg.Refuse:
                     Finish(Refuse.Read(m).Reason ?? Lost);

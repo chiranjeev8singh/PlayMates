@@ -40,8 +40,8 @@ namespace PlayMates
             double now = NetClock.Now;
             var scores = new short[game.Scores.Length];
             for (int i = 0; i < scores.Length; i++) scores[i] = (short)Mathf.Clamp(game.Scores[i], short.MinValue, short.MaxValue);
-            int secs = Mathf.CeilToInt(game.TicksLeft / 10f);
-            bool hurry = game.Begun && secs <= 10;
+            int secs = game.SecsLeft;
+            bool hurry = game.Hurry;
             int leader = game.Leader;
             for (int seat = 0; seat < game.PlayerCount; seat++)
             {

@@ -68,6 +68,9 @@ namespace PlayMates.Net
             return false;
         }
 
+        /// <summary>Counts as hearing from the peer now (after this phone was asleep and couldn't listen).</summary>
+        public void Refresh() => TouchHeard();
+
         /// <summary>Call every frame from the game thread; closes the link after too long without a frame.</summary>
         public void Tick(double now)
         {

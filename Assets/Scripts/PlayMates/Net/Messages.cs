@@ -178,17 +178,21 @@ namespace PlayMates.Net
         public static Bomb Read(NetReader r) => new Bomb { From = r.Byte(), To = r.Byte() };
     }
 
-    /// <summary>Host to joiner: final results and awards.</summary>
+    /// <summary>Host to joiner: final results, awards and the series so far.</summary>
     public struct RoundEnd
     {
         public short[] Scores; public string[] StatLines; public byte[] AwardSeats; public string[] AwardTitles; public float Seconds;
+        /// <summary>The host's series length, and every seat's round wins after this round (the host keeps count).</summary>
+        public byte BestOf; public byte[] Wins;
         public void Write(NetWriter w)
         {
             Arr.Shorts(w, Scores); Arr.Strs(w, StatLines); Arr.Bytes(w, AwardSeats); Arr.Strs(w, AwardTitles); w.Float(Seconds);
+            w.Byte(BestOf); Arr.Bytes(w, Wins);
         }
         public static RoundEnd Read(NetReader r) => new RoundEnd
         {
-            Scores = Arr.Shorts(r), StatLines = Arr.Strs(r), AwardSeats = Arr.Bytes(r), AwardTitles = Arr.Strs(r), Seconds = r.Float()
+            Scores = Arr.Shorts(r), StatLines = Arr.Strs(r), AwardSeats = Arr.Bytes(r), AwardTitles = Arr.Strs(r), Seconds = r.Float(),
+            BestOf = r.Byte(), Wins = Arr.Bytes(r)
         };
     }
 

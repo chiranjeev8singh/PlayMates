@@ -26,6 +26,11 @@ namespace PlayMates
 
         public int Difficulty { get; private set; } = 1;
 
+        /// <summary>The Wi-Fi round this screen plays (null on one phone).</summary>
+        public StartInfo Net => net;
+        StartInfo net;
+        WifiSession session;
+
         public static GameHost Create(RectTransform parent, GameInfo info, int players, int difficulty = 1)
         {
             var rt = UI.Rect("GameHost", parent).Stretch();
@@ -35,6 +40,32 @@ namespace PlayMates
             host.Difficulty = difficulty;
             host.Build(rt);
             return host;
+        }
+
+        /// <summary>A Wi-Fi round: this phone's own board, full screen. The host runs the game; a joiner's is a
+        /// puppet. Pausing is for everyone and the host decides what follows the results.</summary>
+        public static GameHost CreateNet(RectTransform parent, StartInfo round, WifiSession session)
+        {
+            var rt = UI.Rect("GameHost", parent).Stretch();
+            var host = rt.gameObject.AddComponent<GameHost>();
+            host.Info = round.Game;
+            host.PlayerCount = round.Players;
+            host.Difficulty = round.Difficulty;
+            host.net = round;
+            host.session = session;
+            session.PausedChanged += host.OnNetPaused;
+            session.PauseAsked += host.Pause;
+            host.Build(rt);
+            return host;
+        }
+
+        /// <summary>Wi-Fi: the next round (a rematch) on this same screen.</summary>
+        public void NewRound(StartInfo round)
+        {
+            net = round;
+            PlayerCount = round.Players;
+            Difficulty = round.Difficulty;
+            NewRound();
         }
 
         void Build(RectTransform root)
@@ -51,7 +82,7 @@ namespace PlayMates
             var closeArea = UI.Rect("CloseArea", root).Stretch();
             closeArea.gameObject.AddComponent<SafeArea>();
             var crt = UI.Rect("Close", closeArea);
-            if (PlayerCount == 1)
+            if (PlayerCount == 1 || net != null)   // Wi-Fi: one board per phone, so the solo corner
             {
                 crt.anchorMin = crt.anchorMax = new Vector2(0, 1);
                 crt.pivot = new Vector2(0, 1);
@@ -74,12 +105,30 @@ namespace PlayMates
 
         void OnEnable() { if (fx != null) Fx.Layer = fx; }
 
-        void OnDestroy() => SetPaused(false);
+        void OnDestroy()
+        {
+            SetPaused(false);
+            if (session != null)
+            {
+                session.PausedChanged -= OnNetPaused;
+                session.PauseAsked -= Pause;
+            }
+        }
 
-        /// <summary>A phone call or a swipe home mid-round opens the pause sheet, so nobody loses the round.</summary>
+        /// <summary>A phone call or a swipe home mid-round opens the pause sheet, so nobody loses the round.
+        /// (A Wi-Fi joiner going to the background leaves instead: the session handles that.)</summary>
         void OnApplicationPause(bool paused)
         {
-            if (paused) Pause();
+            if (paused && (net == null || net.IsHost)) Pause();
+        }
+
+        bool Joiner => net != null && !net.IsHost;
+
+        /// <summary>Wi-Fi: the host paused or resumed everyone.</summary>
+        void OnNetPaused(bool on)
+        {
+            if (on) OpenPause(true);
+            else if (pauseSheet != null) ClosePause();
         }
 
         static void SetPaused(bool on)
@@ -88,8 +137,11 @@ namespace PlayMates
             Time.timeScale = on ? 0f : 1f;
         }
 
-        /// <summary>Freeze the round and show Resume / Restart / Home. Public for tests.</summary>
-        public void Pause()
+        /// <summary>Freeze the round and show Resume / Restart / Home. Public for tests.
+        /// On Wi-Fi it pauses everyone (a joiner asks the host to).</summary>
+        public void Pause() => OpenPause(false);
+
+        void OpenPause(bool fromNet)
         {
             if (pauseSheet != null || Game == null || Game.Done) return;
             SetPaused(true);
@@ -123,21 +175,56 @@ namespace PlayMates
                 b.Clicked += act;
                 return b;
             }
-            Row("RESUME", Palette.Hex(0x3DBE7A), Palette.Cream, -140, Resume, (p, r) => PlayGlyph(p, r, Palette.Cream));
-            var restart = Row("RESTART", Palette.Paper, Palette.Ink, -264, () => AppRoot.Instance.Go(NewRound), (p, r) => Glyphs.Replay(p, r, Palette.Ink));
-            var home = Row("HOME", Palette.Paper, Palette.Ink, -388, () => Closed?.Invoke(), (p, r) => Glyphs.House(p, r, Palette.Ink));
-            foreach (var b in new[] { restart, home })
-                b.Content.Find("Label").GetComponent<TextMeshProUGUI>().fontSharedMaterial = Fonts.Get(TextLook.Plain);
+            if (Joiner)
+            {
+                // Wi-Fi joiner: only the host resumes or quits for everyone; this phone can leave.
+                card.sizeDelta = new Vector2(500, 420);
+                var wait = UI.Text(card, $"{net.HostName} can resume", 36, Palette.Muted, TextLook.Plain, "Waiting");
+                wait.rectTransform.TopStrip(60);
+                wait.rectTransform.anchoredPosition = new Vector2(0, -150);
+                var leave = Row("LEAVE", Palette.Paper, Palette.Ink, -250, LeaveGame, (p, r) => Glyphs.House(p, r, Palette.Ink));
+                leave.Content.Find("Label").GetComponent<TextMeshProUGUI>().fontSharedMaterial = Fonts.Get(TextLook.Plain);
+            }
+            else
+            {
+                Row("RESUME", Palette.Hex(0x3DBE7A), Palette.Cream, -140, Resume, (p, r) => PlayGlyph(p, r, Palette.Cream));
+                // Wi-Fi host: RESTART is a rematch for everyone, HOME ends the game for everyone.
+                Action restartAct = net != null ? () => session.After(WifiSession.Rematch) : () => AppRoot.Instance.Go(NewRound);
+                Action homeAct = net != null ? () => session.After(WifiSession.EndGame) : () => Closed?.Invoke();
+                var restart = Row("RESTART", Palette.Paper, Palette.Ink, -264, restartAct, (p, r) => Glyphs.Replay(p, r, Palette.Ink));
+                var home = Row("HOME", Palette.Paper, Palette.Ink, -388, homeAct, (p, r) => Glyphs.House(p, r, Palette.Ink));
+                foreach (var b in new[] { restart, home })
+                    b.Content.Find("Label").GetComponent<TextMeshProUGUI>().fontSharedMaterial = Fonts.Get(TextLook.Plain);
+            }
             card.localScale = Vector3.one * 0.7f;
             StartCoroutine(Ease.Tween(0.28f, k => { if (card) card.localScale = Vector3.one * Mathf.LerpUnclamped(0.7f, 1f, k); }, Ease.OutBack));
+            if (net != null && !fromNet)
+            {
+                if (net.IsHost) session.SetPausedForAll(true);
+                else session.RequestPause();
+            }
         }
 
-        /// <summary>Close the pause sheet and carry on. Public for tests.</summary>
+        /// <summary>Close the pause sheet and carry on. Public for tests. On Wi-Fi only the host resumes, for everyone.</summary>
         public void Resume()
+        {
+            if (Joiner) return;
+            ClosePause();
+            if (net != null) session.SetPausedForAll(false);
+        }
+
+        void ClosePause()
         {
             if (pauseSheet != null) Destroy(pauseSheet.gameObject);
             pauseSheet = null;
             SetPaused(false);
+        }
+
+        /// <summary>Wi-Fi joiner: leave the game (the host's phone gives this seat to a bot).</summary>
+        void LeaveGame()
+        {
+            session.LeaveSession();
+            Closed?.Invoke();
         }
 
         static void PlayGlyph(Painter p, Rect r, Color col)
@@ -161,6 +248,7 @@ namespace PlayMates
             Game.Difficulty = Difficulty;
             Game.EdgeInsets = UnsafeBands();
             Game.Finished += OnFinished;
+            if (net != null && Game is WhackAMoleGame wifiGame) session.Attach(wifiGame);   // seat, puppet, levels, countdown time
             Game.Init(PlayerCount);
             close.transform.parent.gameObject.SetActive(true);
         }
@@ -177,13 +265,16 @@ namespace PlayMates
         void OnFinished(int[] scores) => StartCoroutine(EndRound(scores));
 
         /// <summary>Who won the round: a player index, or -1 for a tie (or a solo round that ran out of time).</summary>
-        int WinnerOf(int[] scores)
+        int WinnerOf(int[] scores) => WinnerOf(Game, scores);
+
+        /// <summary>Who won <paramref name="game"/>'s round (the Wi-Fi host counts wins with this too).</summary>
+        public static int WinnerOf(MiniGame game, int[] scores)
         {
-            if (Game != null && Game.TeamOf(0) >= 0)
+            if (game != null && game.TeamOf(0) >= 0)
             {
                 // 2v2: the team with more points; the winner shown is that team's top scorer.
-                var tot = TeamTotals(scores, t => Game.TeamOf(t));
-                int a = Game.TeamOf(0), w = -1;
+                var tot = TeamTotals(scores, t => game.TeamOf(t));
+                int a = game.TeamOf(0), w = -1;
                 bool tie = true;
                 for (int i = 0; i < scores.Length; i++) if (tot[i] != tot[0]) tie = false;
                 if (tie) return -1;
@@ -197,7 +288,7 @@ namespace PlayMates
                 if (scores[i] > best) { best = scores[i]; at = i; ties = 1; }
                 else if (scores[i] == best) ties++;
             }
-            if (n == 1) return Game != null && Game.ReachedTarget ? 0 : -1;
+            if (n == 1) return game != null && game.ReachedTarget ? 0 : -1;
             return ties == 1 ? at : -1;
         }
 
@@ -252,7 +343,7 @@ namespace PlayMates
                     if (!OnWinningSide(i) && (runnerUp < 0 || shownScores[i] > shownScores[runnerUp])) runnerUp = i;
                 for (int i = 0; i < scores.Length; i++)
                 {
-                    if (i == winner) continue;
+                    if (i == winner || !game.Shows(i)) continue;   // Wi-Fi: only this phone's own board
                     if (OnWinningSide(i))
                     {
                         // The winner's teammate: no scrim, a cheer of their own.
@@ -276,40 +367,45 @@ namespace PlayMates
                     }, Ease.OutBack));
                 }
 
-                // The winner's pill slides to the middle of their zone and grows.
-                pill.SetParent(zone, true);
-                pill.SetAsLastSibling();
-                // Centre the pivot (the corner pill is left-pivoted) without moving it, so it grows from its middle.
-                var wc = pill.TransformPoint(pill.rect.center);
-                pill.pivot = new Vector2(0.5f, 0.5f);
-                pill.position += wc - pill.TransformPoint(pill.rect.center);
-                Vector3 start = pill.localPosition;
-                Vector3 end = (Vector3)zone.rect.center + new Vector3(0, game.Compact ? 20 : 40, 0);
-                var spring = Spring.On(pill);
-                var youWin = UI.Text(zone, "YOU WIN!", game.Compact ? 52 : 68, Palette.Cream, TextLook.Outline, "YouWin");
-                var yrt = youWin.rectTransform;
-                yrt.anchorMin = yrt.anchorMax = new Vector2(0.5f, 0.5f);
-                yrt.sizeDelta = new Vector2(500, 90);
-                yrt.anchoredPosition = (Vector2)end - zone.rect.center + new Vector2(0, game.Compact ? -80 : -110);
-                yrt.localScale = Vector3.zero;
-                var crown = UI.Rect("WinCrown", pill);
-                crown.anchorMin = crown.anchorMax = new Vector2(0.5f, 1f);
-                crown.sizeDelta = new Vector2(64, 48);
-                UI.Shape(crown, (p, r) => Icons.Crown(p, new Vector2(r.center.x, r.yMin + 2), r.width * 0.9f, 0), "Icon");
-                crown.anchoredPosition = new Vector2(0, 260);
-                yield return Ease.Tween(0.4f, k =>
+                if (!game.Shows(winner))
+                    yield return new WaitForSecondsRealtime(1.0f);   // Wi-Fi: someone else's board won; only this phone's reaction shows
+                else
                 {
-                    if (!pill) return;
-                    pill.localPosition = Vector3.LerpUnclamped(start, end, k);
-                    spring.SetRest(Vector3.one * Mathf.LerpUnclamped(1f, 1.6f, k));
-                    crown.anchoredPosition = new Vector2(0, Mathf.Lerp(260, 6, OutBounce(k)));
-                }, Ease.OutCubic);
-                fx.transform.SetAsLastSibling();
-                fx.Burst(pill.position, 24, new[] { Palette.Gold, Palette.Hex(0xFFF4CF), Palette.Cream }, UIParticles.Kind.Star, 900, 26, 0.8f, 0, zone.up);
-                Haptics.Play(Haptics.Kind.Medium);
-                StartCoroutine(Ease.Tween(0.3f, k => { if (yrt) yrt.localScale = Vector3.one * k; }, Ease.OutBack));
-                wipeFrom = pill.position;
-                yield return new WaitForSecondsRealtime(0.6f);
+                    // The winner's pill slides to the middle of their zone and grows.
+                    pill.SetParent(zone, true);
+                    pill.SetAsLastSibling();
+                    // Centre the pivot (the corner pill is left-pivoted) without moving it, so it grows from its middle.
+                    var wc = pill.TransformPoint(pill.rect.center);
+                    pill.pivot = new Vector2(0.5f, 0.5f);
+                    pill.position += wc - pill.TransformPoint(pill.rect.center);
+                    Vector3 start = pill.localPosition;
+                    Vector3 end = (Vector3)zone.rect.center + new Vector3(0, game.Compact ? 20 : 40, 0);
+                    var spring = Spring.On(pill);
+                    var youWin = UI.Text(zone, "YOU WIN!", game.Compact ? 52 : 68, Palette.Cream, TextLook.Outline, "YouWin");
+                    var yrt = youWin.rectTransform;
+                    yrt.anchorMin = yrt.anchorMax = new Vector2(0.5f, 0.5f);
+                    yrt.sizeDelta = new Vector2(500, 90);
+                    yrt.anchoredPosition = (Vector2)end - zone.rect.center + new Vector2(0, game.Compact ? -80 : -110);
+                    yrt.localScale = Vector3.zero;
+                    var crown = UI.Rect("WinCrown", pill);
+                    crown.anchorMin = crown.anchorMax = new Vector2(0.5f, 1f);
+                    crown.sizeDelta = new Vector2(64, 48);
+                    UI.Shape(crown, (p, r) => Icons.Crown(p, new Vector2(r.center.x, r.yMin + 2), r.width * 0.9f, 0), "Icon");
+                    crown.anchoredPosition = new Vector2(0, 260);
+                    yield return Ease.Tween(0.4f, k =>
+                    {
+                        if (!pill) return;
+                        pill.localPosition = Vector3.LerpUnclamped(start, end, k);
+                        spring.SetRest(Vector3.one * Mathf.LerpUnclamped(1f, 1.6f, k));
+                        crown.anchoredPosition = new Vector2(0, Mathf.Lerp(260, 6, OutBounce(k)));
+                    }, Ease.OutCubic);
+                    fx.transform.SetAsLastSibling();
+                    fx.Burst(pill.position, 24, new[] { Palette.Gold, Palette.Hex(0xFFF4CF), Palette.Cream }, UIParticles.Kind.Star, 900, 26, 0.8f, 0, zone.up);
+                    Haptics.Play(Haptics.Kind.Medium);
+                    StartCoroutine(Ease.Tween(0.3f, k => { if (yrt) yrt.localScale = Vector3.one * k; }, Ease.OutBack));
+                    wipeFrom = pill.position;
+                    yield return new WaitForSecondsRealtime(0.6f);
+                }
             }
             else yield return new WaitForSecondsRealtime(0.2f);
 
@@ -338,6 +434,7 @@ namespace PlayMates
             if (game != null) Destroy(game.gameObject);
             if (Game == game) Game = null;
             fx.Clear();
+            if (net != null) AppRoot.Instance?.SetWins(session.Wins);   // Wi-Fi: the host keeps the count
             results = BuildResults(scores, winner, raceBest, raceSeconds, bestSuffix, statLines, awards, teamGame ? teamOf : null);
             wipe.SetAsLastSibling();
             yield return Ease.Tween(0.25f, k => wipeG.color = new Color(1, 1, 1, 1 - k), Ease.Linear);
@@ -374,11 +471,12 @@ namespace PlayMates
             var app = AppRoot.Instance;
             bool multi = n > 1;
             if (!multi) winner = -1;   // solo rounds celebrate the score, not a seat
-            if (winner >= 0 && app != null)
+            bool wifi = net != null;   // Wi-Fi: the wins were already counted, by the host
+            if (winner >= 0 && app != null && !wifi)
                 for (int i = 0; i < n; i++)
                     if (Mates(winner, i)) { app.SessionWins[i]++; app.SeriesWins[i]++; }
-            int bestOf = app != null ? app.BestOf : 1;
-            int need = app != null ? app.WinsNeeded : 1;
+            int bestOf = wifi ? session.BestOf : app != null ? app.BestOf : 1;
+            int need = wifi ? bestOf / 2 + 1 : app != null ? app.WinsNeeded : 1;
             int seriesWinner = -1;
             if (app != null && bestOf > 1)
                 for (int i = 0; i < n; i++) if (app.SeriesWins[i] >= need) seriesWinner = i;
@@ -418,7 +516,7 @@ namespace PlayMates
             var content = UI.Rect("Content", safe).Stretch(30, 24, 30, n == 2 ? 190 : n >= 3 ? 130 : 170);
 
             // 2P: a small mirrored headline at the top, for the player across the table.
-            if (n == 2)
+            if (n == 2 && !wifi)
             {
                 var mirror = UI.Text(safe, winner >= 0 ? $"{PlayerStyle.Name(winner)} WINS!" : "IT'S A TIE!", 44, Palette.A(Palette.Cream, 0.9f), TextLook.Outline, "Mirrored");
                 var mrt = mirror.rectTransform;
@@ -674,20 +772,31 @@ namespace PlayMates
             reRT.pivot = new Vector2(0.5f, 1);
             reRT.sizeDelta = new Vector2(0, 124);
             reRT.anchoredPosition = Vector2.zero;
-            string rematchLabel = seriesWinner >= 0 ? "NEW SERIES" : "REMATCH";
-            var again = UI.Button(reRT, rematchLabel, Palette.Hex(0x3DBE7A), 60, 62, 10, "Rematch");
-            var againLabel = again.Content.Find("Label").GetComponent<TextMeshProUGUI>();
-            againLabel.rectTransform.offsetMin = new Vector2(70, 0);
-            var reGlyph = UI.Rect("Glyph", again.Content);
-            reGlyph.anchorMin = reGlyph.anchorMax = new Vector2(0.5f, 0.5f);
-            reGlyph.sizeDelta = new Vector2(86, 86);
-            reGlyph.anchoredPosition = new Vector2(seriesWinner >= 0 ? -190 : -150, 0);
-            UI.Shape(reGlyph, (p, r) => Glyphs.Replay(p, r, Palette.Cream), "Icon");
-            again.Clicked += () =>
+            if (wifi && Joiner)
             {
-                if (seriesWinner >= 0) app?.ResetSeries();
-                AppRoot.Instance.Go(NewRound);
-            };
+                // Wi-Fi joiner: the host chooses what's next; this phone follows (or leaves).
+                var wait = UI.Text(reRT, $"Waiting for {net.HostName}…", 46, Palette.Cream, TextLook.Outline, "Waiting");
+                wait.rectTransform.Stretch(0, 0, 0, 0);
+                reRT = null;
+            }
+            string rematchLabel = seriesWinner >= 0 ? "NEW SERIES" : "REMATCH";
+            var again = reRT == null ? null : UI.Button(reRT, rematchLabel, Palette.Hex(0x3DBE7A), 60, 62, 10, "Rematch");
+            if (again != null)
+            {
+                var againLabel = again.Content.Find("Label").GetComponent<TextMeshProUGUI>();
+                againLabel.rectTransform.offsetMin = new Vector2(70, 0);
+                var reGlyph = UI.Rect("Glyph", again.Content);
+                reGlyph.anchorMin = reGlyph.anchorMax = new Vector2(0.5f, 0.5f);
+                reGlyph.sizeDelta = new Vector2(86, 86);
+                reGlyph.anchoredPosition = new Vector2(seriesWinner >= 0 ? -190 : -150, 0);
+                UI.Shape(reGlyph, (p, r) => Glyphs.Replay(p, r, Palette.Cream), "Icon");
+                again.Clicked += () =>
+                {
+                    if (wifi) { session.After(WifiSession.Rematch); return; }   // a new series starts on the host's side
+                    if (seriesWinner >= 0) app?.ResetSeries();
+                    AppRoot.Instance.Go(NewRound);
+                };
+            }
 
             void Circle(string name, string label, float x, Action<Painter, Rect> glyph, Action act)
             {
@@ -706,8 +815,17 @@ namespace PlayMates
                 l.rectTransform.sizeDelta = new Vector2(200, 36);
                 l.rectTransform.anchoredPosition = new Vector2(0, -4);
             }
-            Circle("Home", "HOME", -90, (p, r) => Glyphs.House(p, r, Palette.Ink), () => Closed?.Invoke());
-            Circle("Setup", "SETUP", 90, (p, r) => Glyphs.Sliders(p, r, Palette.Ink), () => ChangeSetup?.Invoke());
+            if (!wifi)
+            {
+                Circle("Home", "HOME", -90, (p, r) => Glyphs.House(p, r, Palette.Ink), () => Closed?.Invoke());
+                Circle("Setup", "SETUP", 90, (p, r) => Glyphs.Sliders(p, r, Palette.Ink), () => ChangeSetup?.Invoke());
+            }
+            else if (Joiner) Circle("Leave", "LEAVE", 0, (p, r) => Glyphs.House(p, r, Palette.Ink), LeaveGame);
+            else
+            {
+                Circle("Lobby", "LOBBY", -90, (p, r) => Glyphs.Sliders(p, r, Palette.Ink), () => session.After(WifiSession.ToLobby));
+                Circle("End", "END", 90, (p, r) => Glyphs.House(p, r, Palette.Ink), () => session.After(WifiSession.EndGame));
+            }
 
             fx.transform.SetAsLastSibling();
             StartCoroutine(Celebrate(root, hero, brt, strip, winnerDot, panelRT, buttons, reRT, countUps, winner >= 0 || newBest || n == 1, badges));

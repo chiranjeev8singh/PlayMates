@@ -114,6 +114,26 @@ namespace PlayMates.Net
             _seats[seat].Level = level > MaxLevel ? MaxLevel : level;
         }
 
+        /// <summary>
+        /// Closes the gaps a leaver left, so the round's seats are 0..n-1 (a game has no empty seats):
+        /// [host, empty, Bob, Bot] becomes [host, Bob, Bot, empty]. Returns where each old seat went
+        /// (-1 for an empty one). Seat 0 never moves.
+        /// </summary>
+        public int[] Compact()
+        {
+            var moved = new int[MaxSeats];
+            var packed = new SeatInfo[MaxSeats];
+            int n = 0;
+            for (int i = 0; i < MaxSeats; i++)
+            {
+                if (_seats[i].State == Empty) { moved[i] = -1; continue; }
+                moved[i] = n;
+                packed[n++] = _seats[i];
+            }
+            for (int i = 0; i < MaxSeats; i++) _seats[i] = i < n ? packed[i] : new SeatInfo { Name = "" };
+            return moved;
+        }
+
         /// <summary>The lobby as it goes on the wire (a copy).</summary>
         public Lobby ToMessage() =>
             new Lobby { Difficulty = Difficulty, Teams = Teams, Seats = (SeatInfo[])_seats.Clone() };
