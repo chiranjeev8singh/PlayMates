@@ -25,6 +25,7 @@ namespace PlayMates.Net
         PauseReq = 3,
         SetLevel = 4,
         Leave = 5,
+        Rename = 6,
         // Host to joiner: connection and lobby
         Welcome = 10,
         Refuse = 11,

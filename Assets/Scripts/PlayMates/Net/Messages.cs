@@ -87,6 +87,14 @@ namespace PlayMates.Net
         public static SetLevel Read(NetReader r) => new SetLevel { Level = r.Byte() };
     }
 
+    /// <summary>Joiner to host: a new name for this phone's seat (the host cleans it).</summary>
+    public struct Rename
+    {
+        public string Name;
+        public void Write(NetWriter w) { w.Str(Name); }
+        public static Rename Read(NetReader r) => new Rename { Name = r.Str() };
+    }
+
     /// <summary>Joiner to host: leaving.</summary>
     public struct Leave
     {

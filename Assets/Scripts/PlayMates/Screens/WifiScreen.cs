@@ -162,7 +162,7 @@ namespace PlayMates
             for (int c = body.childCount - 1; c >= 0; c--) Destroy(body.GetChild(c).gameObject);
             seatsArea = controlsArea = listArea = errorRT = null;
             startBox = null; levelWord = codeText = busyLabel = permissionHint = null;
-            slider = null; nameField = null; searching = null; shownGames = null;
+            slider = null; nameField = null; searching = null; shownGames = null; waitingLine = null;
             title.text = TitleFor(s);
             switch (s)
             {
@@ -476,8 +476,7 @@ namespace PlayMates
             UI.Shape(icon, Info.PaintIcon, "IconShape");
             Bob.On(icon, 8f, 2f, 0f, 3f);
 
-            string host = session.HostName;
-            var line = UI.Text(body, $"Waiting for {(string.IsNullOrEmpty(host) ? "the host" : host)} to start…", 42, Palette.Ink, TextLook.Plain, "Waiting");
+            var line = waitingLine = UI.Text(body, WaitingText(), 42, Palette.Ink, TextLook.Plain, "Waiting");
             Band(line.rectTransform, 340, 60);
             line.enableAutoSizing = true;
             line.fontSizeMin = 28;
@@ -488,10 +487,19 @@ namespace PlayMates
             RefreshLobby();
         }
 
+        TextMeshProUGUI waitingLine;
+
+        string WaitingText()
+        {
+            string host = session.HostName;
+            return $"Waiting for {(string.IsNullOrEmpty(host) ? "the host" : host)} to start…";
+        }
+
         /// <summary>Redraws the seat chips (and the host's controls) from the session's lobby, never from old indices.</summary>
         void RefreshLobby()
         {
             if (seatsArea == null || !session.TryGetLobby(out var lobby) || lobby.Seats == null) return;
+            if (waitingLine != null) waitingLine.text = WaitingText();   // the host may have renamed
             bool isHost = session.Current == WifiSession.Role.Host;
             bool inRound = isHost && session.HostLobby.InRound;
             for (int c = seatsArea.childCount - 1; c >= 0; c--) Destroy(seatsArea.GetChild(c).gameObject);
@@ -828,6 +836,7 @@ namespace PlayMates
                 if (fullMode) { if (full.Length > 0) full = full.Substring(0, full.Length - 1); }
                 else if (right.Length > 0) right = right.Substring(0, right.Length - 1);
                 else if (left.Length > 0) left = left.Substring(0, left.Length - 1);
+                if (!fullMode && right.Length == 0) dashTyped = false;   // back on the left of the dash
             }
             else if (fullMode)
             {

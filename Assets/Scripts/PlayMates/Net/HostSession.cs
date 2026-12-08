@@ -240,6 +240,9 @@ namespace PlayMates.Net
                     case Msg.SetLevel:
                         SetLevel(seat, PlayMates.Net.SetLevel.Read(m).Level);
                         break;
+                    case Msg.Rename:
+                        Rename(seat, PlayMates.Net.Rename.Read(m).Name);
+                        break;
                     case Msg.Leave:
                         Drop(seat);
                         break;

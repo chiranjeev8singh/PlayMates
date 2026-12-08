@@ -27,6 +27,7 @@ namespace PlayMates.Net
         IPAddress _ip;
         int _port, _lastPort;
         int _wantLevel = -1;   // asked for before the Welcome: sent once seated
+        string _wantName;      // likewise for a new name
         double _connectStarted, _helloAt, _nextPing;
 
         public JoinerSession(string name, string appVersion)
@@ -86,6 +87,13 @@ namespace PlayMates.Net
         {
             if (Current == Phase.In) Link?.Send(Frames.SetLevel(level));
             else if (Current == Phase.Idle || Current == Phase.Connecting || Current == Phase.Waiting) _wantLevel = level;
+        }
+
+        /// <summary>Asks the host to show a new name for this phone's seat (kept until the Welcome if asked earlier).</summary>
+        public void Rename(string name)
+        {
+            if (Current == Phase.In) Link?.Send(Frames.Rename(name ?? ""));
+            else if (Current == Phase.Idle || Current == Phase.Connecting || Current == Phase.Waiting) _wantName = name ?? "";
         }
 
         /// <summary>Says goodbye (if connected) and closes. No <see cref="Ended"/> event. Safe to call twice.</summary>
@@ -148,6 +156,7 @@ namespace PlayMates.Net
                     Seat = Welcome.Read(m).Seat;
                     Current = Phase.In;
                     if (_wantLevel >= 0) { Link.Send(Frames.SetLevel((byte)_wantLevel)); _wantLevel = -1; }
+                    if (_wantName != null) { Link.Send(Frames.Rename(_wantName)); _wantName = null; }
                     Welcomed?.Invoke(Seat);
                     break;
                 case Msg.Start:

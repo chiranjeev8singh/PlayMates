@@ -67,6 +67,7 @@ namespace PlayMates.Net
         public static byte[] Pong(double t, double now) => Make(Msg.Pong, new Pong { T = t, HostNow = now }.Write);
         public static byte[] Leave() => Make(Msg.Leave, null);
         public static byte[] SetLevel(byte level) => Make(Msg.SetLevel, new SetLevel { Level = level }.Write);
+        public static byte[] Rename(string name) => Make(Msg.Rename, new Rename { Name = name }.Write);
         public static byte[] Board(Board m) => Make(Msg.Board, m.Write);
         public static byte[] Hud(Hud m) => Make(Msg.Hud, m.Write);
         public static byte[] Bomb(Bomb m) => Make(Msg.Bomb, m.Write);

@@ -434,6 +434,62 @@ namespace PlayMates.Net.Tests
         }
 
         [Test]
+        public void Joiner_rename_in_a_full_lobby_keeps_seat_and_level()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null, b = null, c = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1"); a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Seat == 1, a), "Ann never seated");
+                b = new JoinerSession("Ben", "1"); b.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => b.Seat == 2, a, b), "Ben never seated");
+                c = new JoinerSession("Cat", "1"); c.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => c.Seat == 3, a, b, c), "Cat never seated");
+                b.SetLevel(1);   // KID
+                Assert.IsTrue(Pump(host, () => host.Lobby.Seats[2].Level == 1, a, b, c), "level never arrived");
+                Assert.AreEqual(4, host.Lobby.Taken);
+
+                b.Rename("  Bea;  ");
+                Assert.IsTrue(Pump(host, () => a.Lobby.Seats[2].Name == "Bea" && b.Lobby.Seats[2].Name == "Bea" && c.Lobby.Seats[2].Name == "Bea", a, b, c),
+                    "not every phone saw the new name");
+                Assert.AreEqual("Bea", host.Lobby.Seats[2].Name);
+                Assert.AreEqual(2, b.Seat);
+                Assert.AreEqual(JoinerSession.Phase.In, b.Current);
+                Assert.AreEqual(HostLobby.Human, host.Lobby.Seats[2].State);
+                Assert.AreEqual(1, host.Lobby.Seats[2].Level, "KID was lost");
+                Assert.AreEqual(1, b.Lobby.Seats[2].Level);
+                Assert.AreEqual(4, host.Lobby.Taken);
+                Assert.AreEqual("Ann", host.Lobby.Seats[1].Name);
+                Assert.AreEqual("Cat", host.Lobby.Seats[3].Name);
+            }
+            finally
+            {
+                a?.Leave(); b?.Leave(); c?.Leave(); host.Stop();
+            }
+        }
+
+        [Test]
+        public void Rename_asked_before_welcome_is_kept()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                a.Rename("Annie");   // before even connecting
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.HasLobby && a.Lobby.Seats[1].Name == "Annie", a), "the early name was lost");
+            }
+            finally
+            {
+                a?.Leave(); host.Stop();
+            }
+        }
+
+        [Test]
         public void Person_cannot_be_removed_mid_round()
         {
             var host = new HostSession("Host");

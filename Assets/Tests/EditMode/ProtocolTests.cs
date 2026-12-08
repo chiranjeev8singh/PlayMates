@@ -29,6 +29,9 @@ namespace PlayMates.Net.Tests
             w = new NetWriter(); new SetLevel { Level = 3 }.Write(w);
             r = Rt(w.ToFrame(Msg.SetLevel)); Assert.AreEqual(3, SetLevel.Read(r).Level);
 
+            w = new NetWriter(); new Rename { Name = "Bea" }.Write(w);
+            r = Rt(w.ToFrame(Msg.Rename)); Assert.AreEqual(Msg.Rename, r.Type); Assert.AreEqual("Bea", Rename.Read(r).Name);
+
             w = new NetWriter(); new Leave().Write(w);
             r = Rt(w.ToFrame(Msg.Leave)); Assert.AreEqual(Msg.Leave, r.Type); Leave.Read(r);
 

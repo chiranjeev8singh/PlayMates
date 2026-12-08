@@ -171,7 +171,6 @@ namespace PlayMates
         void StartJoin(IPAddress ip, int firstPort, int lastPort)
         {
             Shutdown();
-            joinedIp = ip; joinedFirst = firstPort; joinedLast = lastPort;
             Joiner = new JoinerSession(MyName, Application.version);
             Joiner.LobbyChanged += OnJoinerLobbyChanged;
             Joiner.Ended += OnJoinerEnded;
@@ -185,18 +184,14 @@ namespace PlayMates
 
         void OnJoinerLobbyChanged() => LobbyChanged?.Invoke();
 
-        IPAddress joinedIp;
-        int joinedFirst, joinedLast;
-
-        /// <summary>
-        /// A new name for this player, saved and shown to everyone. The host renames its own seat; a joiner
-        /// (there's no rename message) leaves and joins the same game again under the new name, between rounds.
-        /// </summary>
+        /// <summary>A new name for this player, saved and shown to everyone (the host renames its own seat;
+        /// a joiner asks the host, keeping its seat, colour and level).</summary>
         public void Rename(string name)
         {
             MyName = name;
-            if (Host != null) { Host.Rename(0, MyName); return; }
-            if (Joiner != null && joinedIp != null && !RoundLive) StartJoin(joinedIp, joinedFirst, joinedLast);
+            string clean = NetNames.Clean(name);   // the name given (MyName may be a test override)
+            if (Host != null) Host.Rename(0, clean);
+            else Joiner?.Rename(clean);
         }
 
         /// <summary>Forgets <see cref="LastProblem"/> once a screen has shown it.</summary>
