@@ -279,8 +279,8 @@ namespace PlayMates
         void Begin(StartInfo info)
         {
             ClearHeadless();
+            Detach();
             Round = info;
-            RoundGame = null;
             relay = null;
             roundOver = false;
             LastRoundEnd = null;
@@ -316,9 +316,16 @@ namespace PlayMates
             else game.TapOut = hole => { if (RoundGame == game && RoundLive) Joiner?.Link?.Send(Frames.Tap(hole)); };
         }
 
+        /// <summary>Unhooks the old game (a restart mid-round leaves it alive until the wipe), so it sends nothing more.</summary>
+        void Detach()
+        {
+            if (RoundGame != null) { RoundGame.Observer = null; RoundGame.TapOut = null; }
+            RoundGame = null;
+        }
+
         void EndRound()
         {
-            RoundGame = null;
+            Detach();
             relay = null;
             roundOver = true;
             ClearHeadless();
