@@ -469,6 +469,35 @@ namespace PlayMates.Net.Tests
             }
         }
 
+        [Test]
+        public void Paused_host_that_never_comes_back_ends_the_joiner()
+        {
+            var host = new HostSession("Host");
+            JoinerSession a = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                Assert.AreEqual(60.0, a.PausedPatience, "a paused host gets a minute by default");
+                a.PausedPatience = 1.0;   // short, for the test
+                string ended = null;
+                a.Ended += why => ended = why;
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Seat == 1, a), "Ann never seated");
+                host.SetPaused(true);
+                Assert.IsTrue(Pump(host, () => a.HostPaused, a), "Ann never heard the pause");
+
+                // The host goes silent for longer than the patience: the joiner gives up.
+                var sw = Stopwatch.StartNew();
+                while (sw.Elapsed.TotalSeconds < 1.8 && ended == null) { a.Pump(NetClock.Now); Thread.Sleep(10); }
+                Assert.AreEqual(JoinerSession.Lost, ended);
+            }
+            finally
+            {
+                a?.Leave(); host.Stop();
+            }
+        }
+
         static bool Pump(HostSession host, Func<bool> cond, params JoinerSession[] joiners)
         {
             return WaitFor(() =>

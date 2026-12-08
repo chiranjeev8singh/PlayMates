@@ -138,8 +138,13 @@ namespace PlayMates
         }
 
         /// <summary>Freeze the round and show Resume / Restart / Home. Public for tests.
-        /// On Wi-Fi it pauses everyone (a joiner asks the host to).</summary>
-        public void Pause() => OpenPause(false);
+        /// On Wi-Fi it pauses everyone. A joiner only asks: its sheet opens when the host's Paused arrives,
+        /// so it can never be frozen while the host plays on.</summary>
+        public void Pause()
+        {
+            if (Joiner) { if (Game != null && !Game.Done) session.RequestPause(); return; }
+            OpenPause(false);
+        }
 
         void OpenPause(bool fromNet)
         {
@@ -198,11 +203,7 @@ namespace PlayMates
             }
             card.localScale = Vector3.one * 0.7f;
             StartCoroutine(Ease.Tween(0.28f, k => { if (card) card.localScale = Vector3.one * Mathf.LerpUnclamped(0.7f, 1f, k); }, Ease.OutBack));
-            if (net != null && !fromNet)
-            {
-                if (net.IsHost) session.SetPausedForAll(true);
-                else session.RequestPause();
-            }
+            if (net != null && net.IsHost && !fromNet) session.SetPausedForAll(true);
         }
 
         /// <summary>Close the pause sheet and carry on. Public for tests. On Wi-Fi only the host resumes, for everyone.</summary>
@@ -251,6 +252,7 @@ namespace PlayMates
             if (net != null && Game is WhackAMoleGame wifiGame) session.Attach(wifiGame);   // seat, puppet, levels, countdown time
             Game.Init(PlayerCount);
             close.transform.parent.gameObject.SetActive(true);
+            if (net != null && session.PausedForAll) OpenPause(true);   // paused before this screen was built
         }
 
         /// <summary>The bands outside the safe area (below, above), in canvas units: the zones' colour fills them.</summary>
@@ -262,10 +264,34 @@ namespace PlayMates
             return new Vector2(sa.yMin / Screen.height * h, (Screen.height - sa.yMax) / Screen.height * h);
         }
 
-        void OnFinished(int[] scores) => StartCoroutine(EndRound(scores));
+        void OnFinished(int[] scores)
+        {
+            if (net != null && pauseSheet != null) ClosePause();   // Wi-Fi: the results came in while paused
+            StartCoroutine(EndRound(scores));
+        }
 
         /// <summary>Who won the round: a player index, or -1 for a tie (or a solo round that ran out of time).</summary>
         int WinnerOf(int[] scores) => WinnerOf(Game, scores);
+
+        /// <summary>Rounds a player needs to take a best-of-<paramref name="bestOf"/> series.</summary>
+        public static int WinsNeeded(int bestOf) => bestOf / 2 + 1;
+
+        /// <summary>A round win for <paramref name="winner"/> and, in 2v2, their team mate
+        /// (<paramref name="teamOf"/> null: no teams).</summary>
+        public static void CountWin(int winner, int[] teamOf, int players, int[] wins)
+        {
+            if (winner < 0 || wins == null) return;
+            for (int i = 0; i < players && i < wins.Length; i++)
+                if (i == winner || (teamOf != null && teamOf[winner] >= 0 && teamOf[i] == teamOf[winner])) wins[i]++;
+        }
+
+        /// <summary><see cref="CountWin(int, int[], int, int[])"/> with <paramref name="game"/>'s teams.</summary>
+        public static void CountWin(MiniGame game, int winner, int[] wins)
+        {
+            var teamOf = new int[game.PlayerCount];
+            for (int i = 0; i < teamOf.Length; i++) teamOf[i] = game.TeamOf(i);
+            CountWin(winner, teamOf, teamOf.Length, wins);
+        }
 
         /// <summary>Who won <paramref name="game"/>'s round (the Wi-Fi host counts wins with this too).</summary>
         public static int WinnerOf(MiniGame game, int[] scores)
@@ -473,10 +499,12 @@ namespace PlayMates
             if (!multi) winner = -1;   // solo rounds celebrate the score, not a seat
             bool wifi = net != null;   // Wi-Fi: the wins were already counted, by the host
             if (winner >= 0 && app != null && !wifi)
-                for (int i = 0; i < n; i++)
-                    if (Mates(winner, i)) { app.SessionWins[i]++; app.SeriesWins[i]++; }
+            {
+                CountWin(winner, teamOf, n, app.SessionWins);
+                CountWin(winner, teamOf, n, app.SeriesWins);
+            }
             int bestOf = wifi ? session.BestOf : app != null ? app.BestOf : 1;
-            int need = wifi ? bestOf / 2 + 1 : app != null ? app.WinsNeeded : 1;
+            int need = WinsNeeded(bestOf);
             int seriesWinner = -1;
             if (app != null && bestOf > 1)
                 for (int i = 0; i < n; i++) if (app.SeriesWins[i] >= need) seriesWinner = i;

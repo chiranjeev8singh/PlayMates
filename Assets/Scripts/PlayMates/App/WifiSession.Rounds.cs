@@ -153,11 +153,10 @@ namespace PlayMates
             if (RoundGame != game || Host == null || roundOver) return;
             roundOver = true;
             relay = null;   // nothing more for the boards: the results follow
-            int winner = GameHost.WinnerOf(game, scores);
-            if (winner >= 0)
-                for (int i = 0; i < scores.Length && i < Wins.Length; i++)
-                    if (i == winner || (game.TeamOf(winner) >= 0 && game.TeamOf(i) == game.TeamOf(winner))) Wins[i]++;
-            int need = BestOf / 2 + 1;
+            game.Observer = null;
+            SetPausedForAll(false);   // the round is over: nobody stays paused (sent before the RoundEnd)
+            GameHost.CountWin(game, GameHost.WinnerOf(game, scores), Wins);
+            int need = GameHost.WinsNeeded(BestOf);
             if (BestOf > 1) foreach (var w in Wins) if (w >= need) seriesOver = true;
 
             var awards = game.Awards() ?? new (int seat, string title)[0];
@@ -298,6 +297,15 @@ namespace PlayMates
         {
             var info = Round;
             if (game == null || info == null) return;
+            if (info.IsHost && info.Remote != null)
+                for (int s = 1; s < info.Remote.Length; s++)
+                    if (info.Remote[s] && (Host == null || !Host.IsRemote(s)))
+                    {
+                        // Left between Start and now (while the screen wiped in): a bot plays the seat from the off.
+                        info.Remote[s] = false;
+                        info.Levels[s] = SeatLevels.Bot;
+                        SeatDropped?.Invoke(s);
+                    }
             game.ViewSeat = info.MySeat;
             game.Puppet = !info.IsHost;
             game.Remote = info.IsHost ? info.Remote : null;

@@ -48,7 +48,7 @@ namespace PlayMates
             winsForCount = -1;   // the next one-phone game starts its own count
         }
         /// <summary>Rounds a player needs to take the series.</summary>
-        public int WinsNeeded => BestOf / 2 + 1;
+        public int WinsNeeded => GameHost.WinsNeeded(BestOf);
         /// <summary>The id of the game played last (for the "LAST PLAYED" tag on Home).</summary>
         public static string LastPlayed => PlayerPrefs.GetString("pm.last", "");
 
@@ -190,14 +190,11 @@ namespace PlayMates
         {
             wifiGame = round.Game;
             bool Stale() => Wifi.Round != round || Wifi.Current == WifiSession.Role.None;   // it ended while the wipe ran
-            if (Current is GameHost gh && gh.Net != null)
-            {
-                GoWifi(() => { if (!gh) return; if (Stale()) ShowWifi(round.Game); else gh.NewRound(round); });
-                return;
-            }
+            // Decided when the swap runs, not now: a swap queued before this one may have replaced the screen.
             GoWifi(() =>
             {
                 if (Stale()) { ShowWifi(round.Game); return; }
+                if (Current is GameHost gh && gh != null && gh.Net != null) { gh.NewRound(round); return; }
                 var host = GameHost.CreateNet(screens, round, Wifi);
                 host.Closed += () => GoWifi(() => ShowWifi(round.Game));
                 Swap(host);

@@ -59,6 +59,8 @@ namespace PlayMates.Net
         /// <summary>True while the host has everyone paused. Its phone may be asleep, so silence then
         /// doesn't end the session (a closed connection still does).</summary>
         public bool HostPaused { get; private set; }
+        /// <summary>How long a paused host may stay silent before it counts as gone (60 s).</summary>
+        public double PausedPatience { get; set; } = 60.0;
 
         /// <summary>Connects to one known port.</summary>
         public void Connect(IPAddress ip, int port) => Connect(ip, port, port);
@@ -107,7 +109,8 @@ namespace PlayMates.Net
             }
             if (Current == Phase.Over || Current == Phase.Idle) return;
 
-            if (!HostPaused) l.Tick(now);   // a paused host's phone may be asleep: wait for it
+            if (!HostPaused) l.Tick(now);   // a paused host's phone may be asleep: wait for it…
+            else if (now - l.LastHeard > PausedPatience) { Finish(Lost); return; }   // …but not for ever
             if (!l.Alive) { Finish(Current == Phase.In ? Lost : NoConnect); return; }
             if (Current == Phase.Waiting && now - _helloAt > AnswerTimeout) { Finish(NoConnect); return; }
             if (now >= _nextPing)
