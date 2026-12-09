@@ -174,6 +174,16 @@ namespace PlayMates.Net.Tests
             Assert.AreEqual(A("172.20.10.1"), LocalAddress.Pick(new[] { cell, vpn, hotspot }), "then a hotspot bridge");
             Assert.IsNull(LocalAddress.Pick(new[] { cell, vpn, linkLocal, v6 }), "no Wi-Fi: nothing");
             Assert.IsNull(LocalAddress.Pick(new[] { ("lo0", IPAddress.Loopback), ("enx", A("192.168.9.9")) }));
+
+            // Names in Apple's scheme: the Wi-Fi rule applies (a phone on cellular only has no code).
+            Assert.IsTrue(LocalAddress.KnowsNames(new[] { cell }));
+            Assert.IsTrue(LocalAddress.KnowsNames(new[] { wifi }));
+            // Names we don't know (another platform's, or blank): fall back to any LAN address.
+            var odd = new[] { ("Wi-Fi 2", A("169.254.1.1")), ("Wi-Fi 2", A("192.168.5.6")) };
+            Assert.IsFalse(LocalAddress.KnowsNames(odd));
+            Assert.IsFalse(LocalAddress.KnowsNames(new[] { ("", A("10.0.0.2")), ((string)null, A("10.0.0.3")) }));
+            Assert.AreEqual(A("192.168.5.6"), LocalAddress.PickAny(odd));
+            Assert.IsNull(LocalAddress.PickAny(new[] { linkLocal, v6 }));
         }
 
         [Test]

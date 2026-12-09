@@ -263,9 +263,13 @@ namespace PlayMates
         {
             var hv = ViewHole(hole);
             if (hv == null) return;
-            if (hv.Kind != kind || !hv.Visible) hv.PopUp(kind, 4, team);   // out of step: show what the host bopped
+            bool popped = hv.Kind != kind || !hv.Visible;
+            if (popped) hv.PopUp(kind, 4, team);   // out of step: show what the host bopped
             hv.Whack();
             PlayHit(ViewSeat, hv, points);
+            // A late bop on a critter that had already gone: the host's own one is down, so no Duck will
+            // come for it. Let the dazed face show briefly (as the host's 4 ticks would), then sink it.
+            if (popped) StartCoroutine(Ease.Delay(0.4f, () => { if (hv != null && hv.Hit && hv.Up && hv.Kind == kind) hv.Duck(0.15f); }));
         }
 
         public void ApplyMiss(int hole)

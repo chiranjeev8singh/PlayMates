@@ -404,7 +404,7 @@ namespace PlayMates
                 if (!joinerAwayWasIn || Joiner.Current != JoinerSession.Phase.In) return;
                 double away = (DateTime.UtcNow - awaySince).TotalSeconds;
                 var link = Joiner.Link;
-                if (link != null && link.Alive && away <= AwayLimit) return;
+                if (link != null && link.Alive && away <= AwayLimit) { link.Refresh(); return; }   // the quiet spell was ours
                 LeaveSession();
                 Report("You left the game.");
             }
