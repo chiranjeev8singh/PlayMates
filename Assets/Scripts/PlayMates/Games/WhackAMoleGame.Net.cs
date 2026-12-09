@@ -95,7 +95,9 @@ namespace PlayMates
             if (hv.Hit) return;   // mashing: the first tap already took it
             EnsureJudges();
             double rewound = LagJudge.Rewind(Now, oneWay);
-            bool inTime = judges[seat].InLatestOpening(hole, rewound) && (hv.Whackable || !hv.Taken);
+            // Up but not yet whackable = a new critter only just rose here; the tap was meant for the old one.
+            bool inTime = judges[seat].InLatestOpening(hole, rewound) && (hv.Whackable || !hv.Taken)
+                          && !(hv.Up && !hv.Whackable);
             // Steel dents and the masked mole's race go through WhackHole as usual.
             if (inTime) WhackHole(seat, hv, late: true, claimT: rewound);
             else MissHole(seat, hv);
