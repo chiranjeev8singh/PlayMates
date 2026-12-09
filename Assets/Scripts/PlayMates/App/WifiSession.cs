@@ -68,8 +68,10 @@ namespace PlayMates
 
         /// <summary>This phone's seat: 0 when hosting, the welcomed seat when joining, else -1.</summary>
         public int MySeat => Host != null ? 0 : Joiner != null ? Joiner.Seat : -1;
-        /// <summary>The code to show while hosting, e.g. "47-12" ("127.0.0.1" with no Wi-Fi).</summary>
+        /// <summary>The code to show while hosting, e.g. "47-12" (null with no Wi-Fi: see <see cref="NoWifi"/>).</summary>
         public string Code { get; private set; }
+        /// <summary>Hosting, but this phone isn't on a Wi-Fi (or hotspot), so there's no code anyone could use.</summary>
+        public bool NoWifi { get; private set; }
         public int Port => Host?.Port ?? 0;
 
         /// <summary>The lobby changed (also fires on hosting, joining and leaving).</summary>
@@ -117,11 +119,75 @@ namespace PlayMates
             Host.SeatLeft += OnSeatLeft;
             Current = Role.Host;
             LastProblem = null;
+            KeepAwake();
 
-            var me = LocalAddress.Find();
-            Code = IPAddress.IsLoopback(me) ? me.ToString() : Net.JoinCode.FromAddress(me);
+            SetCode();
             Advertise();
             LobbyChanged?.Invoke();
+        }
+
+        /// <summary>The join code from this phone's Wi-Fi address (none without Wi-Fi). True if it changed.</summary>
+        bool SetCode()
+        {
+            var me = LocalAddress.Find();
+            bool noWifi = IPAddress.IsLoopback(me);
+            string code = noWifi ? null : Net.JoinCode.FromAddress(me);
+            nextCodeCheck = NetClock.Now + CodeCheckEvery;
+            if (code == Code && noWifi == NoWifi) return false;
+            Code = code;
+            NoWifi = noWifi;
+            return true;
+        }
+
+        const double CodeCheckEvery = 2.0;
+        double nextCodeCheck;
+
+        /// <summary>Host, between rounds: the Wi-Fi may come or go (or change), so the code is checked now and then.</summary>
+        void CheckCode(double now)
+        {
+            if (Host == null || RoundLive || now < nextCodeCheck) return;
+            if (SetCode()) LobbyChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Host, after the app slept: iOS may have taken the listening socket back, so the lobby would
+        /// silently stop admitting anyone. Listen afresh (same port if free), refresh the code and publish
+        /// the Bonjour advert again. Mid-round it waits for the round to end (nobody can join then anyway).
+        /// </summary>
+        void Relisten()
+        {
+            if (Host == null) { relistenDue = false; return; }
+            if (RoundLive) { relistenDue = true; return; }
+            relistenDue = false;
+            try { Host.Relisten(); }
+            catch (SocketException)
+            {
+                Shutdown();
+                LobbyChanged?.Invoke();
+                Report("Couldn't keep the game open on this Wi-Fi. Try hosting again.");
+                return;
+            }
+            SetCode();
+            advertisedName = null;   // publish afresh (with the new port, if it moved)
+            Advertise();
+            LobbyChanged?.Invoke();
+        }
+
+        bool relistenDue;
+
+        // ── Keeping the screen on ────────────────────────────────────────────────────
+
+        bool keptAwake;
+
+        /// <summary>While in a Wi-Fi game the phone never auto-locks: a locked joiner drops out, and a locked
+        /// host pauses everyone. Back to the phone's own setting once the game is left.</summary>
+        void KeepAwake()
+        {
+            if (I != this) return;   // the Editor's loopback joiner leaves the screen alone
+            bool want = Current != Role.None;
+            if (want == keptAwake) return;
+            keptAwake = want;
+            Screen.sleepTimeout = want ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;
         }
 
         public void AddBot() => Host?.AddBot();
@@ -179,6 +245,7 @@ namespace PlayMates
             Joiner.PausedChanged += OnJoinerPaused;
             Current = Role.Joiner;
             LastProblem = null;
+            KeepAwake();
             Joiner.Connect(ip, firstPort, lastPort);
         }
 
@@ -279,9 +346,14 @@ namespace PlayMates
             advertisedName = null;
             advertisedPlayers = -1;
             Code = null;
+            NoWifi = false;
+            relistenDue = false;
+            joinerAway = false;
+            hostAway = false;
             Current = Role.None;
             EndRound();
             PausedForAll = false;
+            KeepAwake();
         }
 
         void OnDestroy()
@@ -318,6 +390,8 @@ namespace PlayMates
             Host?.Pump(now);
             Joiner?.Pump(now);
             RoundUpdate();
+            if (relistenDue && !RoundLive) Relisten();
+            CheckCode(now);
             if (browsing && now >= nextBrowsePoll)
             {
                 nextBrowsePoll = now + 0.5;

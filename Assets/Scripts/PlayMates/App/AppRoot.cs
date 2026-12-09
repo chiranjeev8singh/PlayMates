@@ -218,7 +218,7 @@ namespace PlayMates
             else if (Current is WifiScreen screen) screen.ShowProblem(text);   // in the lobby, joining or waiting
         }
 
-        /// <summary>A sleeping host pauses everyone; a joiner that goes to the background leaves.</summary>
+        /// <summary>A sleeping host pauses everyone; a joiner away for more than a moment leaves.</summary>
         void OnApplicationPause(bool paused) => Wifi?.AppPaused(paused);
     }
 }

@@ -339,24 +339,49 @@ namespace PlayMates
             ClearHeadless();
         }
 
-        /// <summary>Call with the app's OnApplicationPause. A sleeping host pauses everyone (and on waking
-        /// forgives the quiet spell); a joiner that goes to the background leaves.</summary>
+        /// <summary>A joiner away longer than this (seconds) has left: the host will have given its seat to a bot.</summary>
+        public const double AwayLimit = 1.5;
+
+        bool hostAway, joinerAway, joinerAwayWasIn;
+        DateTime awaySince;
+
+        /// <summary>
+        /// Call with the app's OnApplicationPause. A sleeping host pauses everyone, and on waking forgives
+        /// the quiet spell and listens afresh. A joiner doesn't leave on the pause itself (pulling down
+        /// Control Center, a call alert or the Local Network prompt pause the app too): on waking it leaves
+        /// only if it was in the game and the link died or it was away longer than <see cref="AwayLimit"/>.
+        /// A joiner still joining just carries on; its own timeouts decide.
+        /// </summary>
         public void AppPaused(bool paused)
         {
             if (Host != null)
             {
-                if (paused) SetPausedForAll(true);   // joiners wait however long it takes
+                if (paused) { hostAway = true; SetPausedForAll(true); }   // joiners wait however long it takes
                 else
                 {
                     Host.Forgive();
                     if (!RoundLive) SetPausedForAll(false);   // mid-round, the host's pause sheet resumes
+                    if (hostAway) { hostAway = false; Relisten(); }
                 }
             }
-            else if (Joiner != null && paused)
+            else if (Joiner != null)
             {
-                bool was = Joiner.Current == JoinerSession.Phase.In;
+                if (paused)
+                {
+                    if (joinerAway) return;
+                    joinerAway = true;
+                    joinerAwayWasIn = Joiner.Current == JoinerSession.Phase.In;
+                    awaySince = DateTime.UtcNow;   // wall time: it keeps counting while the phone sleeps
+                    return;
+                }
+                if (!joinerAway) return;
+                joinerAway = false;
+                if (!joinerAwayWasIn || Joiner.Current != JoinerSession.Phase.In) return;
+                double away = (DateTime.UtcNow - awaySince).TotalSeconds;
+                var link = Joiner.Link;
+                if (link != null && link.Alive && away <= AwayLimit) return;
                 LeaveSession();
-                if (was) Report("You left the game.");
+                Report("You left the game.");
             }
         }
 

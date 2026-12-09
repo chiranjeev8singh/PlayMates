@@ -116,7 +116,7 @@ namespace PlayMates
         }
 
         /// <summary>A phone call or a swipe home mid-round opens the pause sheet, so nobody loses the round.
-        /// (A Wi-Fi joiner going to the background leaves instead: the session handles that.)</summary>
+        /// (A Wi-Fi joiner's sheet comes from the host; the session decides if a long sleep means it left.)</summary>
         void OnApplicationPause(bool paused)
         {
             if (paused && (net == null || net.IsHost)) Pause();
