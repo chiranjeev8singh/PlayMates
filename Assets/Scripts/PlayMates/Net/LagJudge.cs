@@ -52,6 +52,18 @@ namespace PlayMates.Net
             return false;
         }
 
+        /// <summary>True if <paramref name="t"/> falls in the hole's latest opening (inclusive): the critter
+        /// there now (or last) was whackable at that moment. A tap made before a newer critter rose, or after
+        /// the last one went, is false; so is a hole with no history.</summary>
+        public bool InLatestOpening(int hole, double t)
+        {
+            if (!Valid(hole)) return false;
+            var list = _spans[hole];
+            if (list.Count == 0) return false;
+            var s = list[list.Count - 1];
+            return t >= s.Open && t <= s.Close;
+        }
+
         /// <summary>Winds an arrival time back by the one-way delay, capped so cheats can't claim huge lag.</summary>
         public static double Rewind(double arrival, double oneWay) => arrival - Math.Min(oneWay, MaxRewind);
 

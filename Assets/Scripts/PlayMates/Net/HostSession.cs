@@ -52,6 +52,16 @@ namespace PlayMates.Net
             return Port;
         }
 
+        /// <summary>Makes a fresh listener (iOS may take a sleeping app's back), on the same port if it is
+        /// free. Seated joiners and waiting connections are kept. Returns the port; throws
+        /// <see cref="System.Net.Sockets.SocketException"/> if no port is free (the old one is gone then too).</summary>
+        public int Relisten()
+        {
+            if (!_running) return Port;
+            Port = _listener.Start(Port);
+            return Port;
+        }
+
         /// <summary>Stops listening and closes every link. Safe to call twice.</summary>
         public void Stop()
         {

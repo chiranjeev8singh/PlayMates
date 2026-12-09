@@ -577,6 +577,32 @@ namespace PlayMates.Net.Tests
             }
         }
 
+        [Test]
+        public void Relisten_keeps_the_port_and_the_seated_joiner()
+        {
+            var host = new HostSession("Host");
+            var other = new NetHost();
+            JoinerSession a = null, b = null;
+            try
+            {
+                int port = host.Start();
+                a = new JoinerSession("Ann", "1");
+                a.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => a.Current == JoinerSession.Phase.In, a), "Ann never joined");
+
+                Assert.AreEqual(port, host.Relisten(), "a restart keeps its port");
+                Assert.AreNotEqual(port, other.Start(port), "two listeners never share a port");
+
+                b = new JoinerSession("Bob", "1");
+                b.Connect(IPAddress.Loopback, port);
+                Assert.IsTrue(Pump(host, () => b.Current == JoinerSession.Phase.In && a.HasLobby && a.Lobby.Seats[2].Name == "Bob", a, b),
+                    "nobody new could join after the restart");
+                Assert.AreEqual(JoinerSession.Phase.In, a.Current, "Ann is still seated");
+                Assert.IsTrue(host.IsRemote(1));
+            }
+            finally { a?.Leave(); b?.Leave(); host.Stop(); other.Stop(); }
+        }
+
         static bool Pump(HostSession host, Func<bool> cond, params JoinerSession[] joiners)
         {
             return WaitFor(() =>

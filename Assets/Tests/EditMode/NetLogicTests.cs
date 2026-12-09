@@ -142,6 +142,41 @@ namespace PlayMates.Net.Tests
         }
 
         [Test]
+        public void LagJudge_latest_opening_decides_a_late_tap()
+        {
+            var j = new LagJudge(1);
+            Assert.IsFalse(j.InLatestOpening(0, 1.0), "no history: a miss");
+            j.Opened(0, 1.0);
+            Assert.IsTrue(j.InLatestOpening(0, 1.2), "still up");
+            j.Closed(0, 1.5);
+            Assert.IsTrue(j.InLatestOpening(0, 1.4), "tapped in time, judged after it went");
+            Assert.IsFalse(j.InLatestOpening(0, 1.6), "tapped after it went");
+            j.Opened(0, 2.0);
+            Assert.IsFalse(j.InLatestOpening(0, 1.4), "an old opening can't score on the new critter");
+            Assert.IsFalse(j.InLatestOpening(0, 1.9), "tapped on the empty hole before the new one rose");
+            Assert.IsTrue(j.InLatestOpening(0, 2.0), "inclusive from the new opening");
+        }
+
+        [Test]
+        public void LocalAddress_picks_wifi_only()
+        {
+            IPAddress A(string s) => IPAddress.Parse(s);
+            var cell = ("pdp_ip0", A("10.20.30.40"));
+            var vpn = ("utun3", A("100.64.0.2"));
+            var wifi = ("en0", A("192.168.1.23"));
+            var lan = ("en7", A("192.168.2.5"));
+            var hotspot = ("bridge100", A("172.20.10.1"));
+            var linkLocal = ("en0", A("169.254.3.4"));
+            var v6 = ("en0", IPAddress.IPv6Loopback);
+
+            Assert.AreEqual(A("192.168.1.23"), LocalAddress.Pick(new[] { cell, vpn, lan, hotspot, wifi }), "en0 first");
+            Assert.AreEqual(A("192.168.2.5"), LocalAddress.Pick(new[] { cell, hotspot, lan }), "then any en*");
+            Assert.AreEqual(A("172.20.10.1"), LocalAddress.Pick(new[] { cell, vpn, hotspot }), "then a hotspot bridge");
+            Assert.IsNull(LocalAddress.Pick(new[] { cell, vpn, linkLocal, v6 }), "no Wi-Fi: nothing");
+            Assert.IsNull(LocalAddress.Pick(new[] { ("lo0", IPAddress.Loopback), ("enx", A("192.168.9.9")) }));
+        }
+
+        [Test]
         public void ClockSync_offset_follows_surviving_best_after_slide()
         {
             var c = new ClockSync();
