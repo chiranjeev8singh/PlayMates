@@ -597,15 +597,8 @@ namespace PlayMates
                 ClaimMischief(player, hv, claimT);
                 return;
             }
+            if (!whackable) { MissHole(player, hv); return; }
             taps[player]++;
-            if (!whackable)
-            {
-                SetStreak(player, 0);
-                PlayMiss(player, hv);
-                if (Observer != null) Observer.Miss(player, System.Array.IndexOf(Boards[player], hv));
-                HudChanged();
-                return;
-            }
             if (hv.Kind == Icons.Critter.Steel && hv.Dents == 0)
             {
                 // First bop on a steel helmet: clank! It cracks but stays up. No points yet.
@@ -635,6 +628,16 @@ namespace PlayMates
             // First to the target wins on the tap that gets there, not at the next 0.1 s tick
             // (where a second player could still catch up or overtake inside the same tick).
             if (RaceScore(player) >= Target) End();
+        }
+
+        /// <summary>A tap that hit nothing: it counts as a tap, breaks the streak and puffs dirt.</summary>
+        void MissHole(int player, HoleView hv)
+        {
+            taps[player]++;
+            SetStreak(player, 0);
+            PlayMiss(player, hv);
+            if (Observer != null) Observer.Miss(player, System.Array.IndexOf(Boards[player], hv));
+            HudChanged();
         }
 
         /// <summary>A tap on an empty hole: a little puff of dirt.</summary>

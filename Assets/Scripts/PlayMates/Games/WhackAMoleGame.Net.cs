@@ -39,7 +39,6 @@ namespace PlayMates
         // Host: per seat, when each hole was whackable, so a tap that arrives late is judged fairly.
         LagJudge[] judges;
         bool[,] wasOpen;
-        double[,] openedAt;
 
         // Host: who grabs a masked mole first, settled once everyone's taps have had time to arrive.
         readonly MischiefRace race = new MischiefRace();
@@ -60,15 +59,17 @@ namespace PlayMates
             ResolveRace();
         }
 
+        void EnsureJudges()
+        {
+            if (judges != null) return;
+            judges = new LagJudge[PlayerCount];
+            for (int p = 0; p < PlayerCount; p++) judges[p] = new LagJudge(9);
+            wasOpen = new bool[PlayerCount, 9];
+        }
+
         void SampleJudges()
         {
-            if (judges == null)
-            {
-                judges = new LagJudge[PlayerCount];
-                for (int p = 0; p < PlayerCount; p++) judges[p] = new LagJudge(9);
-                wasOpen = new bool[PlayerCount, 9];
-                openedAt = new double[PlayerCount, 9];
-            }
+            EnsureJudges();
             double now = Now;
             for (int p = 0; p < PlayerCount; p++)
                 for (int h = 0; h < 9; h++)
@@ -76,27 +77,28 @@ namespace PlayMates
                     bool open = Boards[p][h].Whackable;
                     if (open == wasOpen[p, h]) continue;
                     wasOpen[p, h] = open;
-                    if (open) { judges[p].Opened(h, now); openedAt[p, h] = now; }
+                    if (open) judges[p].Opened(h, now);
                     else judges[p].Closed(h, now);
                 }
         }
 
         /// <summary>A tap from a joiner's phone on hole <paramref name="hole"/> of <paramref name="seat"/>'s
-        /// board, <paramref name="oneWay"/> seconds after it really happened. A critter that has just started
-        /// to sink still counts if it was up when the tap was made; repeat taps on a bopped critter are ignored.</summary>
+        /// board, <paramref name="oneWay"/> seconds after it really happened. It is judged by what the hole was
+        /// at that moment, not now: it counts only if the critter there was whackable then (so one that has
+        /// since sunk still counts, and one that rose after the tap doesn't). Repeat taps on a bopped critter
+        /// are ignored, and a critter another seat took (it ducked with no grace) can't be bopped late.</summary>
         public void RemoteTap(int seat, int hole, double oneWay)
         {
             if (Puppet || Done || !Begun || Paused || Boards == null) return;   // paused: the board is frozen, so the tap is dropped
             if (seat < 0 || seat >= PlayerCount || hole < 0 || hole >= 9) return;
             var hv = Boards[seat][hole];
             if (hv.Hit) return;   // mashing: the first tap already took it
+            EnsureJudges();
             double rewound = LagJudge.Rewind(Now, oneWay);
-            if (hv.Whackable) WhackHole(seat, hv, claimT: rewound);
-            // Late: only a critter that is sinking on its own (not one another seat took), and only if it
-            // was already up when the tap was made (so it can't land on a newly rising one).
-            else if (!hv.Up && hv.Visible && !hv.Taken && judges != null && rewound >= openedAt[seat, hole] && judges[seat].WasWhackable(hole, rewound))
-                WhackHole(seat, hv, late: true, claimT: rewound);
-            else WhackHole(seat, hv);   // the normal miss
+            bool inTime = judges[seat].InLatestOpening(hole, rewound) && (hv.Whackable || !hv.Taken);
+            // Steel dents and the masked mole's race go through WhackHole as usual.
+            if (inTime) WhackHole(seat, hv, late: true, claimT: rewound);
+            else MissHole(seat, hv);
         }
 
         void ClaimMischief(int seat, HoleView hv, double claimT)
