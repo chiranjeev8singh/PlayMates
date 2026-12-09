@@ -27,6 +27,10 @@ namespace PlayMates
 
         const float HeaderH = 196;
         const float HintAfter = 4f;
+        /// <summary>The host's "friends can't join?" hint waits longer: typing a code takes a moment.</summary>
+        const float HostHintAfter = 12f;
+        /// <summary>What to do when iOS's Local Network permission was refused (or never answered).</summary>
+        const string LocalNetworkTip = "Allow Local Network for Huddle Up in Settings";
         static readonly Color Green = Palette.Hex(0x3DBE7A);          // the PLAY button's green
         static readonly Color Off = Palette.Hex(0xB9C2D6);            // the slider track: "not yet"
         static readonly Color StageTone = Palette.Hex(0xDCEAF8);      // a shade of Paper (as on Home)
@@ -52,7 +56,7 @@ namespace PlayMates
         // Per-state parts that refresh in place.
         RectTransform seatsArea, controlsArea, listArea;
         ChunkyBox startBox;
-        TextMeshProUGUI levelWord, codeText, busyLabel;
+        TextMeshProUGUI levelWord, codeText, busyLabel, hostCode;
         LevelSlider slider;
         TMP_InputField nameField;
         ShapeGraphic searching;
@@ -161,7 +165,7 @@ namespace PlayMates
             enteredAt = Time.unscaledTime;
             for (int c = body.childCount - 1; c >= 0; c--) Destroy(body.GetChild(c).gameObject);
             seatsArea = controlsArea = listArea = errorRT = null;
-            startBox = null; levelWord = codeText = busyLabel = permissionHint = null;
+            startBox = null; levelWord = codeText = busyLabel = permissionHint = hostCode = null;
             slider = null; nameField = null; searching = null; shownGames = null; waitingLine = null;
             title.text = TitleFor(s);
             switch (s)
@@ -240,8 +244,20 @@ namespace PlayMates
                 case State.JoinList:
                 case State.CodePad:
                     if (busy && JoinedIn) { busy = false; error = null; Go(State.Waiting); }
+                    else if (busy && session.Current == WifiSession.Role.None) StopBusy();
                     break;
             }
+        }
+
+        /// <summary>The join attempt ended without a word (a problem, if any, rebuilds the screen after):
+        /// the keypad, CONNECT and the list rows take taps again.</summary>
+        void StopBusy()
+        {
+            busy = false;
+            if (busyLabel != null) busyLabel.alpha = 1f;
+            busyLabel = null;
+            if (Current == State.CodePad) ShowCode();
+            else shownGames = null;   // redraw the rows without the busy one
         }
 
         /// <summary>Host or Join picked: ask for a name the first time, then go on.</summary>
@@ -270,6 +286,15 @@ namespace PlayMates
             if (body == null) return;
             if (Current == State.JoinList) UpdateList();
             if (busyLabel != null) busyLabel.alpha = 0.75f + 0.25f * Mathf.Cos(Time.unscaledTime * 4f);
+            if (Current == State.HostLobby && permissionHint != null)
+                permissionHint.gameObject.SetActive(!session.NoWifi && NobodyJoined() && Time.unscaledTime - enteredAt >= HostHintAfter);
+        }
+
+        /// <summary>Host: no other phone has joined yet (bots don't count).</summary>
+        bool NobodyJoined()
+        {
+            var hl = session.HostLobby;
+            return hl != null && hl.Humans <= 1;
         }
 
         // ── Choose: HOST A GAME / JOIN A GAME ────────────────────────────────────────
@@ -419,11 +444,10 @@ namespace PlayMates
             UI.Chunky(card, Palette.Cream, 48, 0, "Box");
             var label = UI.Text(card, "Join code", 30, Palette.Muted, TextLook.Plain, "Label");
             Band(label.rectTransform, 20, 40);
-            var code = UI.Text(card, session.Code ?? "", 128, Palette.Ink, TextLook.Plain, "Code");
+            var code = hostCode = UI.Text(card, "", 128, Palette.Ink, TextLook.Plain, "Code");
             Band(code.rectTransform, 56, 124);
             code.enableAutoSizing = true;
-            code.fontSizeMin = 60;
-            code.fontSizeMax = 128;
+            ShowHostCode();
             var name = UI.Text(card, NetNames.ServiceName(session.MyName), 30, Palette.Muted, TextLook.Plain, "GameName");
             Band(name.rectTransform, 178, 40);
             PopIn(card, 0.04f);
@@ -455,7 +479,24 @@ namespace PlayMates
                 session.StartRound(Info, session.HostLobby.Difficulty);
             };
             PopIn(startRT, 0.16f);
+
+            // Nobody arriving? Usually Local Network permission (or a different Wi-Fi).
+            permissionHint = UI.Text(body, $"Friends can't join? {LocalNetworkTip}, and be on the same Wi-Fi.", 28, Palette.Muted, TextLook.Plain, "Hint");
+            permissionHint.textWrappingMode = TextWrappingModes.Normal;
+            Band(permissionHint.rectTransform, 754, 80, 20, 20);
+            permissionHint.gameObject.SetActive(false);
             RefreshLobby();
+        }
+
+        /// <summary>The big code, or "Connect to Wi-Fi" when this phone has no Wi-Fi to give a code for.</summary>
+        void ShowHostCode()
+        {
+            if (hostCode == null) return;
+            bool none = session.NoWifi || string.IsNullOrEmpty(session.Code);
+            hostCode.text = none ? "Connect to Wi-Fi" : session.Code;
+            hostCode.color = none ? Palette.Bad : Palette.Ink;
+            hostCode.fontSizeMin = none ? 30 : 60;
+            hostCode.fontSizeMax = none ? 64 : 128;
         }
 
         void SetLevel(int level)
@@ -500,6 +541,7 @@ namespace PlayMates
         {
             if (seatsArea == null || !session.TryGetLobby(out var lobby) || lobby.Seats == null) return;
             if (waitingLine != null) waitingLine.text = WaitingText();   // the host may have renamed
+            ShowHostCode();   // the Wi-Fi may have come, gone or changed
             bool isHost = session.Current == WifiSession.Role.Host;
             bool inRound = isHost && session.HostLobby.InRound;
             for (int c = seatsArea.childCount - 1; c >= 0; c--) Destroy(seatsArea.GetChild(c).gameObject);
@@ -650,7 +692,7 @@ namespace PlayMates
             sr.sizeDelta = new Vector2(180, 180);
             sr.anchoredPosition = new Vector2(0, -(top + 120));
 
-            permissionHint = UI.Text(body, "Can't see any games? Allow Local Network for Huddle Up in Settings, or enter the code.", 32, Palette.Muted, TextLook.Plain, "Hint");
+            permissionHint = UI.Text(body, $"Can't see any games? {LocalNetworkTip}, or enter the code.", 32, Palette.Muted, TextLook.Plain, "Hint");
             permissionHint.textWrappingMode = TextWrappingModes.Normal;
             Band(permissionHint.rectTransform, top + 330, 130, 30, 30);
             permissionHint.gameObject.SetActive(false);
@@ -757,7 +799,13 @@ namespace PlayMates
             codeText.rectTransform.Stretch(30, 0, 30, 0);
             PopIn(display, 0.03f);
 
-            ErrorLine(body, 212);
+            if (ErrorLine(body, 212) && error == WifiSession.Friendly(JoinerSession.NoConnect))
+            {
+                // Couldn't reach it: most often Local Network permission, or a different Wi-Fi.
+                var hint = UI.Text(body, $"{LocalNetworkTip}, and be on the same Wi-Fi as the host.", 28, Palette.Muted, TextLook.Plain, "Hint");
+                hint.textWrappingMode = TextWrappingModes.Normal;
+                Band(hint.rectTransform, 322 + 4 * 96 + 3 * 12 + 14, 80, 30, 30);
+            }
 
             // "Enter full address": the dash key types dots instead, for a whole address.
             var toggle = UI.Text(body, "Enter full address", 28, fullMode ? Palette.Ink : Palette.Muted, TextLook.Plain, "FullAddress");
