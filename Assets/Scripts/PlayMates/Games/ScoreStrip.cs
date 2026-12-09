@@ -16,7 +16,7 @@ namespace PlayMates
 
         public readonly RectTransform Root;
         readonly TextMeshProUGUI[] texts;
-        readonly RectTransform[] crowns, pills;
+        readonly RectTransform[] crowns, pills, bots;
         readonly float[] progress;
         readonly ShapeGraphic[] bars;
         readonly int[] shownScores;
@@ -28,6 +28,7 @@ namespace PlayMates
             texts = new TextMeshProUGUI[players];
             crowns = new RectTransform[players];
             pills = new RectTransform[players];
+            bots = new RectTransform[players];
             progress = new float[players];
             bars = new ShapeGraphic[players];
             shownScores = new int[players];
@@ -96,6 +97,36 @@ namespace PlayMates
                 strip.crowns[i] = crown;
             }
             return strip;
+        }
+
+        /// <summary>A small bot face on a seat's pill (top-right corner): its player left and a bot plays on.</summary>
+        public void SetBot(int seat)
+        {
+            if (seat < 0 || seat >= pills.Length || bots[seat] != null) return;
+            var pill = pills[seat];
+            float k = pill.sizeDelta.y / 48f;
+            var rt = UI.Rect("Bot", pill);
+            rt.anchorMin = rt.anchorMax = new Vector2(1, 1);
+            rt.sizeDelta = new Vector2(34 * k, 34 * k);
+            rt.anchoredPosition = new Vector2(-6 * k, -2 * k);
+            var tone = PlayerStyle.Tone(seat, 0.12f);
+            UI.Shape(rt, (p, r) => PaintBotFace(p, r, tone), "Face");
+            bots[seat] = rt;
+            Spring.Pop(rt, 6f);
+        }
+
+        /// <summary>A robot head in a dark disc: square face, two eyes, an antenna.</summary>
+        static void PaintBotFace(Painter p, Rect r, Color eyes)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            p.Circle(c, s * 0.5f, Palette.Ink);
+            var head = new Rect(c.x - s * 0.26f, c.y - s * 0.24f, s * 0.52f, s * 0.4f);
+            p.Line(new Vector2(c.x, head.yMax), new Vector2(c.x, head.yMax + s * 0.1f), s * 0.05f, Palette.Cream);
+            p.Circle(new Vector2(c.x, head.yMax + s * 0.12f), s * 0.05f, Palette.Cream);
+            p.RoundedRect(head, s * 0.09f, Palette.Cream);
+            p.Circle(new Vector2(c.x - s * 0.11f, head.center.y + s * 0.02f), s * 0.055f, eyes);
+            p.Circle(new Vector2(c.x + s * 0.11f, head.center.y + s * 0.02f), s * 0.055f, eyes);
         }
 
         /// <summary>Shows each seat's score, crowns <paramref name="leader"/> (-1: nobody), and fills the

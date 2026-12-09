@@ -148,6 +148,31 @@ namespace PlayMates
             anyBot = true;
         }
 
+        bool[] dropped;
+
+        /// <summary>Wi-Fi, on every phone: the seat's player left mid-round and a bot plays on. Its pill in
+        /// the score strip gets a bot face and, with <paramref name="chip"/>, "P3 left" floats over this
+        /// phone's board. Only shows it (the host's <see cref="MakeBot"/> hands the seat over). Safe before
+        /// Init: the face waits for the strip.</summary>
+        public void ShowDropped(int seat, bool chip)
+        {
+            if (seat < 0 || seat >= HostLobby.MaxSeats) return;
+            if (dropped == null) dropped = new bool[HostLobby.MaxSeats];
+            dropped[seat] = true;
+            strip?.SetBot(seat);
+            if (!chip || Zones == null || seat >= PlayerCount) return;
+            var zone = ZoneOf(Mathf.Max(0, ViewSeat));
+            if (zone == null) return;
+            Fx.FloatText(this, zone, new Vector2(0, zone.rect.height * 0.12f), $"{PlayerStyle.Name(seat)} left",
+                PlayerStyle.Color(seat), 64f, 120f, 1.8f);
+        }
+
+        void ShowDroppedFaces()
+        {
+            if (dropped == null || strip == null) return;
+            for (int s = 0; s < dropped.Length && s < PlayerCount; s++) if (dropped[s]) strip.SetBot(s);
+        }
+
         /// <summary>Every seat's results line, for sending to the joiners.</summary>
         public string[] StatLines()
         {

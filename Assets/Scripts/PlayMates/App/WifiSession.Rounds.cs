@@ -180,13 +180,29 @@ namespace PlayMates
         {
             if (!RoundLive || Round == null || !Round.IsHost || seat >= RoundGame.PlayerCount) return;
             RoundGame.MakeBot(seat);
-            var zone = RoundGame.ZoneOf(Mathf.Max(0, RoundGame.ViewSeat));
-            Fx.FloatText(RoundGame, zone, new Vector2(0, zone.rect.height * 0.12f), $"{PlayerStyle.Name(seat)} left",
-                PlayerStyle.Color(seat), 64f, 120f, 1.8f);
+            RoundGame.ShowDropped(seat, chip: true);
             SeatDropped?.Invoke(seat);
         }
 
         // ── Joiner ───────────────────────────────────────────────────────────────────
+
+        // Seats this joiner has already shown as left in the current round.
+        readonly bool[] dropShown = new bool[HostLobby.MaxSeats];
+
+        /// <summary>Joiner: the host's mid-round lobby marks a seat Dropped when its phone leaves. Show it
+        /// as the host does: "P3 left" and a bot face. (The puppet only shows it; the host's bot plays.)</summary>
+        void JoinerSawDrops()
+        {
+            if (Joiner == null || !Joiner.HasLobby || Round == null || Round.IsHost || !RoundLive) return;
+            var seats = Joiner.Lobby.Seats;
+            if (seats == null) return;
+            for (int s = 1; s < Round.Players && s < seats.Length; s++)
+                if (s != Round.MySeat && !dropShown[s] && seats[s].State == HostLobby.Dropped)
+                {
+                    dropShown[s] = true;
+                    RoundGame.ShowDropped(s, chip: true);
+                }
+        }
 
         void OnJoinerRoundStart(Start s, double heardAt)
         {
@@ -284,6 +300,7 @@ namespace PlayMates
             roundOver = false;
             LastRoundEnd = null;
             PausedForAll = false;
+            Array.Clear(dropShown, 0, dropShown.Length);
             RoundStarting?.Invoke(info);
             if (Headless) BuildHeadless(info);
         }
@@ -304,8 +321,16 @@ namespace PlayMates
                         // Left between Start and now (while the screen wiped in): a bot plays the seat from the off.
                         info.Remote[s] = false;
                         info.Levels[s] = SeatLevels.Bot;
+                        game.ShowDropped(s, chip: false);
                         SeatDropped?.Invoke(s);
                     }
+            if (!info.IsHost && Joiner != null && Joiner.HasLobby && Joiner.Lobby.Seats != null)
+            {
+                // Left before this phone's board was built: the bot face, without the chip.
+                var seats = Joiner.Lobby.Seats;
+                for (int s = 1; s < info.Players && s < seats.Length; s++)
+                    if (s != info.MySeat && seats[s].State == HostLobby.Dropped) { dropShown[s] = true; game.ShowDropped(s, chip: false); }
+            }
             game.ViewSeat = info.MySeat;
             game.Puppet = !info.IsHost;
             game.Remote = info.IsHost ? info.Remote : null;

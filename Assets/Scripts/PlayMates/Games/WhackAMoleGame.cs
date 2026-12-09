@@ -309,6 +309,7 @@ namespace PlayMates
                 // Wi-Fi: everyone else's scores sit just above this phone's own header.
                 strip = ScoreStrip.Create(zone, PlayerCount, i);
                 strip.Root.anchoredPosition = new Vector2(0, headerH + 4);
+                ShowDroppedFaces();
             }
             if (ViewSeat >= 0) headerH += ScoreStrip.Height + 8;
 

@@ -249,7 +249,11 @@ namespace PlayMates
             Joiner.Connect(ip, firstPort, lastPort);
         }
 
-        void OnJoinerLobbyChanged() => LobbyChanged?.Invoke();
+        void OnJoinerLobbyChanged()
+        {
+            JoinerSawDrops();
+            LobbyChanged?.Invoke();
+        }
 
         /// <summary>A new name for this player, saved and shown to everyone (the host renames its own seat;
         /// a joiner asks the host, keeping its seat, colour and level).</summary>
