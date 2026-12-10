@@ -30,7 +30,10 @@ namespace PlayMates
         /// <paramref name="s"/>. The body continues downward, so clip it at the rim.</summary>
         /// <paramref name="team"/>: colour of the hard hat (whose mole it is); null draws no hat.
         /// <paramref name="dents"/>: how many times a steel helmet has been bopped (it cracks).
-        public static void PaintCritter(Painter p, Vector2 c, float s, Critter kind, bool hit, float time = 0, float bodyDepth = -1, Color? team = null, int dents = 0)
+        /// <paramref name="hatTilt"/>: degrees the hard hat sits askew (+ leans left); 0 is the usual straight hat.
+        /// <paramref name="missingEar"/>: true leaves off the ear on the right (Odd One Out's spot-the-difference mole).
+        public static void PaintCritter(Painter p, Vector2 c, float s, Critter kind, bool hit, float time = 0, float bodyDepth = -1, Color? team = null, int dents = 0,
+            float hatTilt = 0, bool missingEar = false)
         {
             float r = s * 0.27f;
             float bd = bodyDepth < 0 ? s : bodyDepth;   // how far the body extends below the head centre
@@ -54,14 +57,14 @@ namespace PlayMates
 
             // Ears (behind the head).
             foreach (float sx in Sides)
-                p.OutlinedCircle(c + new Vector2(sx * r * 0.72f, r * 0.68f), r * 0.24f, body, o);
+                if (!missingEar || sx < 0) p.OutlinedCircle(c + new Vector2(sx * r * 0.72f, r * 0.68f), r * 0.24f, body, o);
             // Body column + head, outlined.
             p.Rect(new Rect(c.x - r - o, c.y - bd, 2 * (r + o), bd), Ink);
             p.Circle(c, r + o, Ink);
             p.Rect(new Rect(c.x - r, c.y - bd, 2 * r, bd), body);
             p.Circle(c, r, body);
             foreach (float sx in Sides)
-                p.Circle(c + new Vector2(sx * r * 0.72f, r * 0.68f), r * 0.11f, Palette.Nose);   // inner ear
+                if (!missingEar || sx < 0) p.Circle(c + new Vector2(sx * r * 0.72f, r * 0.68f), r * 0.11f, Palette.Nose);   // inner ear
 
             // Belly / muzzle patch.
             p.Ellipse(c + new Vector2(0, -r * 0.42f), r * 0.6f, r * 0.42f, belly);
@@ -117,17 +120,22 @@ namespace PlayMates
             if (kind == Critter.Mischief) Bomb(p, c + new Vector2(r * 0.05f, r * 1.05f), r * 0.5f, o * 0.8f, false, 0f);   // carrying a bomb to send
             else if (kind == Critter.Steel) SteelHelmet(p, c, r, dents);
             else if (kind == Critter.Visitor) VisitorHat(p, c, r);
-            else if (team.HasValue && !golden) HardHat(p, c, r, team.Value);
+            else if (team.HasValue && !golden)
+            {
+                if (hatTilt == 0) HardHat(p, c, r, team.Value);
+                else TiltedHardHat(p, c, r, team.Value, hatTilt);
+            }
         }
 
         /// <summary>
         /// A critter seen popping out of a round hole from above: just the round head (no body),
         /// sized so the whole thing, hat and ears included, fits in a circle of <paramref name="radius"/>.
         /// </summary>
-        public static void PaintCritterRound(Painter p, Vector2 c, float radius, Critter kind, bool hit, float time, Color? team)
+        public static void PaintCritterRound(Painter p, Vector2 c, float radius, Critter kind, bool hit, float time, Color? team,
+            float hatTilt = 0, bool missingEar = false)
         {
             float r = radius * 0.86f;   // head radius; ears, hat and crown stay inside the radius
-            PaintCritter(p, c - new Vector2(0, r * 0.1f), r / 0.27f, kind, hit, time, 0, team);
+            PaintCritter(p, c - new Vector2(0, r * 0.1f), r / 0.27f, kind, hit, time, 0, team, 0, hatTilt, missingEar);
         }
 
         /// <summary>A rounded hard hat in a team colour, sitting on the head above the eyes.</summary>
@@ -145,6 +153,30 @@ namespace PlayMates
             p.Ellipse(baseC + new Vector2(-r * 0.5f, r * 0.42f), r * 0.14f, r * 0.08f, new Color(1, 1, 1, 0.45f));
             // Brim.
             p.RoundedRect(new Rect(c.x - r * 1.12f, baseC.y - r * 0.12f, r * 2.24f, r * 0.22f), r * 0.11f, Palette.Darken(col, 0.3f));
+        }
+
+        /// <summary>The same hard hat knocked askew by <paramref name="degrees"/>, turned about the middle of its
+        /// brim. Drawn from turned points (the straight hat's rounded rects can't turn).</summary>
+        static void TiltedHardHat(Painter p, Vector2 c, float r, Color col, float degrees)
+        {
+            var baseC = c + new Vector2(0, r * 0.4f);
+            float a = degrees * Mathf.Deg2Rad, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
+            Vector2 Turn(Vector2 q) { var d = q - baseC; return baseC + new Vector2(d.x * cs - d.y * sn, d.x * sn + d.y * cs); }
+            var dome = domeBuf;
+            Painter.EllipsePoints(dome, baseC, r * 0.95f, r * 0.72f, 0, Mathf.PI, 22);
+            for (int k = 0; k < dome.Count; k++) dome[k] = Turn(dome[k]);
+            p.Polygon(dome, col, Turn(baseC + new Vector2(0, r * 0.3f)));
+            int seat = PlayerStyle.SeatOf(col);
+            if (seat >= 0) Emblem(p, Turn(baseC + new Vector2(0, r * 0.34f)), r * 0.24f, seat, Palette.Darken(col, 0.5f));
+            else p.RotRect(Turn(baseC + new Vector2(0, r * 0.35f)), new Vector2(r * 0.24f, r * 0.7f), a, Palette.Darken(col, 0.18f));
+            p.Ellipse(Turn(baseC + new Vector2(-r * 0.5f, r * 0.42f)), r * 0.14f, r * 0.08f, new Color(1, 1, 1, 0.45f));
+            // Brim: a turned bar with round ends.
+            var brimC = Turn(baseC + new Vector2(0, -r * 0.01f));
+            var along = new Vector2(cs, sn) * r * 1.01f;
+            var brim = Palette.Darken(col, 0.3f);
+            p.RotRect(brimC, new Vector2(r * 2.02f, r * 0.22f), a, brim);
+            p.Circle(brimC - along, r * 0.11f, brim);
+            p.Circle(brimC + along, r * 0.11f, brim);
         }
 
         static readonly List<Vector2> emblemBuf = new List<Vector2>(4);
