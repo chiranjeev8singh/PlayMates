@@ -144,6 +144,39 @@ namespace PlayMates
                     new HelpRow((p, r) => Icons.Face(p, r, Palette.Gold, Icons.Mood.Fierce), "PRO: shadows turn any way and flip"),
                 },
                 HelpFooter = "Hold the phone flat between you. First to 10 wins!" },
+            new GameInfo { Id = "echo", Title = "Echo", Subtitle = "Watch the tune, then tap it back",
+                Rules = "Watch the tiles light up, then tap the same tune. It grows every time. One slip and you're out!",
+                Color = Palette.Purple, GameType = typeof(EchoGame), PaintIcon = EchoGame.Card, Chip = "FIRST TO 3", HasDifficulty = false, HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(EchoGame.Card, "Watch the tiles light up and listen"),
+                    new HelpRow(EchoGame.TilesIcon, "Then tap the same tune on YOUR tiles"),
+                    new HelpRow(EchoGame.OutIcon, "A wrong tile or a long wait: you're out! (KID seats get 3 lives)"),
+                    new HelpRow(Icons.Trophy, "Last one in wins the round"),
+                },
+                HelpFooter = "Everyone hears the same tune. First to 3 rounds wins!" },
+            new GameInfo { Id = "pipe_twist", Title = "Pipe Twist", Subtitle = "Turn the pipes, fill the bucket",
+                Rules = "Tap tiles to turn them and join the tap to the bucket. First to connect wins the round!",
+                Color = Palette.Teal, GameType = typeof(PipeTwistGame), PaintIcon = PipeTwistGame.Card, Chip = "FIRST TO 5", HasDifficulty = false, HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(PipeTwistGame.TurnIcon, "Tap a tile to turn it"),
+                    new HelpRow(PipeTwistGame.BucketIcon, "Join the tap to the bucket: +1"),
+                    new HelpRow((p, r) => Glyphs.Clock(p, r, Palette.Ink), "45 seconds a board"),
+                    new HelpRow(Icons.Trophy, "Everyone gets the same pipes. First to 5 wins!"),
+                },
+                HelpFooter = "KID: a smaller board. PRO: a bigger one, with T pieces." },
+            new GameInfo { Id = "slide8", Title = "Slide 8", Subtitle = "Slide the tiles, fix your picture",
+                Rules = "Slide the tiles into the gap to rebuild your picture. First to finish wins the round!",
+                Color = Palette.Orange, GameType = typeof(Slide8Game), PaintIcon = Slide8Game.Card, Chip = "FIRST TO 3", HasDifficulty = false, HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(Slide8Game.Card, "Tap a tile in line with the gap to slide it"),
+                    new HelpRow(Slide8Game.PictureIcon, "Rebuild YOUR picture: +1"),
+                    new HelpRow((p, r) => Glyphs.Clock(p, r, Palette.Ink), "60 seconds: most tiles in place wins"),
+                    new HelpRow(Icons.Trophy, "Same scramble for everyone. First to 3 wins!"),
+                },
+                HelpFooter = "KID: a small 2×3 board. PRO: a harder scramble, no numbers." },
         };
     }
 }
