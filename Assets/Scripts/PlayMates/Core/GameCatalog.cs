@@ -88,6 +88,28 @@ namespace PlayMates
                     new HelpRow((p, r) => Icons.Face(p, r, Palette.Bad, Icons.Mood.Sad), "Wrong answer: -1"),
                 },
                 HelpFooter = "Hold the phone flat between you. Most points in 20 seconds wins!" },
+            new GameInfo { Id = "snap_slap", Title = "Snap Slap", Subtitle = "Slap it when the cards match!",
+                Rules = "Cards flip onto the pile. Slap your side when the new card matches the one under it: same critter or same colour. A wrong slap costs a point and you sit out the next card!",
+                Color = Palette.Pink, GameType = typeof(SnapSlapGame), PaintIcon = SnapSlapGame.PaintCardIcon, Chip = "FIRST TO 10",
+                Help = new[]
+                {
+                    new HelpRow(SnapSlapGame.PaintSameCritter, "Same critter as the card under it? SLAP!"),
+                    new HelpRow(SnapSlapGame.PaintSameColour, "Same colour counts too (not on Easy)"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Hex(0x3DBE7A), Icons.Mood.Happy), "First slap on a match: +1"),
+                    new HelpRow(SnapSlapGame.PaintLockIcon, "No match: -1, and you sit out the next card"),
+                },
+                HelpFooter = "Hold the phone flat between you. First to 10 wins!" },
+            new GameInfo { Id = "color_call", Title = "Color Call", Subtitle = "Tap the ink, not the word!",
+                Rules = "A colour word shows in a different ink. Tap the INK colour on your own buttons. First right tap scores, a wrong tap costs a point. Watch out for FLIP!",
+                Color = Palette.SkyBottom, GameType = typeof(ColorCallGame), PaintIcon = ColorCallGame.PaintCardIcon, Chip = "FIRST TO 10",
+                Help = new[]
+                {
+                    new HelpRow(ColorCallGame.PaintWordIcon, "A colour word shows in a different ink"),
+                    new HelpRow(ColorCallGame.PaintRightIcon, "Tap the INK colour first: +1"),
+                    new HelpRow(ColorCallGame.PaintWrongIcon, "Wrong colour: -1, and you wait for the next word"),
+                    new HelpRow(ColorCallGame.PaintFlipIcon, "FLIP! Now tap the WORD instead (Normal and Hard)"),
+                },
+                HelpFooter = "Hold the phone flat between you. First to 10 wins!" },
         };
     }
 }
