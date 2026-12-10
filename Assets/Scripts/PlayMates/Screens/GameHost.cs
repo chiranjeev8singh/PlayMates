@@ -20,6 +20,7 @@ namespace PlayMates
 
         RectTransform area, results, pauseSheet;
         Pressable close;
+        RectTransform closeRT;
         /// <summary>The pause sheet, while it is open.</summary>
         public RectTransform PauseSheet => pauseSheet;
         UIParticles fx;
@@ -96,6 +97,7 @@ namespace PlayMates
                 crt.anchoredPosition = Vector2.zero;
             }
             crt.sizeDelta = new Vector2(70, 72);
+            closeRT = crt;
             close = UI.Button(crt, "", Palette.Cream, 14, 35, 4, "Button");
             UI.Shape(close.Content, (p, r) => Glyphs.Pause(p, r, Palette.Ink), "II");
             close.Clicked += Pause;   // a sheet, so a stray elbow can't end the game
@@ -246,6 +248,13 @@ namespace PlayMates
             fx.Clear();
             var rt = UI.Rect(Info.Id, area).Stretch();
             Game = (MiniGame)rt.gameObject.AddComponent(Info.GameType);
+            if (Game.UsesCentre && PlayerCount > 1 && net == null)
+            {
+                // The middle holds the game's shared pile or panel: the pause button waits at the seam's left end.
+                closeRT.anchorMin = closeRT.anchorMax = new Vector2(0, 0.5f);
+                closeRT.pivot = new Vector2(0, 0.5f);
+                closeRT.anchoredPosition = new Vector2(14, 0);
+            }
             Game.Difficulty = Difficulty;
             Game.EdgeInsets = UnsafeBands();
             Game.Finished += OnFinished;

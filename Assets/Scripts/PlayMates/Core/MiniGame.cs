@@ -48,6 +48,9 @@ namespace PlayMates
         public virtual string BestKeySuffix => "";
         /// <summary>Which team a seat plays for in a team game (2v2), or -1 when everyone plays for themselves.</summary>
         public virtual int TeamOf(int seat) => -1;
+        /// <summary>The game puts a shared piece where the players' zones meet (a card pile, a word panel),
+        /// so on one phone the pause button moves from the middle to the left end of that seam.</summary>
+        public virtual bool UsesCentre => false;
         /// <summary>One short line of round stats for a seat on the results ("92% · best ×7"), or null.</summary>
         public virtual string RoundStatLine(int seat) => null;
         /// <summary>Fun end-of-round awards, each to a different seat where possible ("ON FIRE"), or null.</summary>
