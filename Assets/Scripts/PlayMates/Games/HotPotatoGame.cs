@@ -186,7 +186,14 @@ namespace PlayMates
                 }
                 return;
             }
-            if (elapsed >= Backstop) { Finish(scores); return; }
+            if (elapsed >= Backstop)
+            {
+                bombRT.gameObject.SetActive(false);   // it sits above the zones: keep it off the win moment
+                trailFade = 0;
+                trailView.Redraw();
+                Finish(scores);
+                return;
+            }
 
             fuse -= dt;
             if (FlyingTo >= 0)
@@ -242,6 +249,7 @@ namespace PlayMates
             Holder = side;
             FlyingTo = -1;
             flyFrom = -1;
+            aimFinger = -1;
             bombs++;
             fuseTotal = fuse = PotatoRules.FuseSeconds(elapsed, Difficulty, Random.value);
             tickAcc = 0;
@@ -288,6 +296,7 @@ namespace PlayMates
         {
             LivesLeft[loser]--;
             bangsOn[loser]++;
+            aimFinger = -1;   // a finger still down from before the bang must not throw the next bomb
             var zone = ZoneFor(loser);
             Sfx.Play(Sfx.Id.Boom);
             Haptics.Play(Haptics.Kind.Heavy);

@@ -157,7 +157,15 @@ namespace PlayMates
             RefreshHuds();
             int won = Rope.Winner;
             if (won >= 0) { Win(won); return; }
-            if (TimeLeft <= 0) Finish(Scores());
+            if (TimeLeft <= 0) End();
+        }
+
+        /// <summary>Finish the round. The rope layer sits above every zone, so it fades back first:
+        /// the win moment's pill and words (drawn in the zones) must not be striped by the rope.</summary>
+        void End()
+        {
+            StartCoroutine(Ease.Tween(0.3f, k => { if (boardFade) boardFade.alpha = Mathf.Lerp(1f, 0.15f, k); }, Ease.OutCubic));
+            Finish(Scores());
         }
 
         protected override void OnTouch(int player, Vector2 screenPos)
@@ -228,7 +236,7 @@ namespace PlayMates
             Fx.Layer?.Ring(knotAt.position, Palette.Gold, 160f, 0.45f);
             var z = Zones[zone];
             Fx.FloatText(this, z, (Vector2)z.InverseTransformPoint(knotAt.position) - z.rect.center, "SNAP!", Palette.Gold, Compact ? 70 : 96, 60f, 1f);
-            Finish(Scores());
+            End();
         }
 
         // ── View ───────────────────────────────────────────────────────────────────────────
