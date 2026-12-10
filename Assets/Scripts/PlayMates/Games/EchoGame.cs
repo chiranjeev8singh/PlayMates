@@ -26,6 +26,8 @@ namespace PlayMates
         const int MaxRounds = 7;        // backstop: after this many rounds the best score wins
         const int SoloLives = 3, KidLives = 3;
 
+        /// <summary>Where a round is: the short wait before the first tune, the tune playing, everyone
+        /// tapping it back, the short wait before the next (longer) tune, and the gap between rounds.</summary>
         public enum Phase { Ready, Watch, Play, Pause, Between }
 
         // ── Game state (plain fields, so a Wi-Fi host could sync it later) ───────────────────
@@ -318,7 +320,7 @@ namespace PlayMates
         {
             slips[s]++;
             Sfx.Play(Sfx.Id.Wrong, 0.8f);
-            Haptics.Play(Haptics.Kind.Error);
+            if (levels[s] != SeatLevels.Bot) Haptics.Play(Haptics.Kind.Error);   // a bot's slip never buzzes the humans' phone
             Shake(s, 12f);
             if (tile >= 0) tiles[s][tile].Flash(0.2f);
             Lives[s]--;
@@ -451,7 +453,8 @@ namespace PlayMates
         void PlayTone(int tile, float volume)
         {
             if (!Sfx.SoundOn || voice == null) return;
-            if (tones == null)
+            // In the Editor, statics outlive a Play-mode restart while the clips are destroyed: rebuild then.
+            if (tones == null || tones[0] == null)
             {
                 tones = new AudioClip[Tiles];
                 for (int t = 0; t < Tiles; t++) tones[t] = MakeTone(ToneHz[t], $"echo{t}");
