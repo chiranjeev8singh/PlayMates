@@ -26,6 +26,7 @@ namespace PlayMates
         public const int SoloRounds = 10;
         const float AnswerSeconds = 6f, RevealSeconds = 1.3f, LockSeconds = 1f;
 
+        /// <summary>Where a round is: before GO, moles showing, answering, or showing the answer.</summary>
         public enum Phase { Ready, Flash, Question, Reveal }
 
         /// <summary>One mole of the shared flash: where it pops (0..1 of the field), its hat, and when it pops.</summary>
@@ -54,7 +55,7 @@ namespace PlayMates
         int exactSoFar;          // exact answers this round (the first one gets +2)
         float[] lockedUntil, botAt;
         int popped;              // moles popped so far this flash (one boop each)
-        int shownSecs = -1;
+        int shownSecs = -2;      // what the timer pill shows (-1 is the "-" between questions)
         // Round stats: exact answers, wrong taps, quickest exact answer.
         int[] exact, wrongs;
         float[] fastest;

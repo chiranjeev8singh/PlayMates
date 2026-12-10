@@ -164,12 +164,15 @@ namespace PlayMates
             var grid = GridFor(seat);
             var hats = HatColours();
             var hat = hats[Mathf.Min((int)(roll * hats.Count), hats.Count - 1)];
-            // KID: only the easy-to-see differences; PRO: shade only (the hardest); everyone else: any.
+            // KID: a crooked hat or a very different shade (both easy to see); PRO: shade only, which gets
+            // the subtlest; NORMAL: any, with the missing ear now and then. The ear is the hardest to spot,
+            // as the hard hat's dome covers most of an ear: only its outer edge peeks out.
             Odd kind;
             int lvl = levels[seat];
+            float pick = roll * 13 % 1f;
             if (lvl == SeatLevels.Pro) kind = Odd.Shade;
-            else if (lvl == SeatLevels.Kid) kind = roll * 7 % 1f < 0.5f ? Odd.Tilt : Odd.Ear;
-            else kind = (Odd)Mathf.Min((int)(roll * 13 % 1f * 3), 2);
+            else if (lvl == SeatLevels.Kid) kind = pick < 0.5f ? Odd.Tilt : Odd.Shade;
+            else kind = pick < 0.4f ? Odd.Shade : pick < 0.8f ? Odd.Tilt : Odd.Ear;
             float subtle = Subtlety(seat);
             // Shade: a lighter or darker hat, closer to the rest as the game goes on.
             float delta = Mathf.Lerp(0.42f, 0.13f, subtle);
