@@ -88,6 +88,40 @@ namespace PlayMates
                     new HelpRow((p, r) => Icons.Face(p, r, Palette.Bad, Icons.Mood.Sad), "Wrong answer: -1"),
                 },
                 HelpFooter = "Hold the phone flat between you. Most points in 20 seconds wins!" },
+            new GameInfo { Id = "odd_one_out", Title = "Odd One Out", Subtitle = "One mole is different. Spot it!",
+                Rules = "Every mole looks the same except one. Tap the odd one first! A wrong tap freezes you for a moment. First to 10 wins!",
+                Color = Palette.Pink, GameType = typeof(OddOneOutGame), PaintIcon = OddOneOutGame.CardIcon, Chip = "FIRST TO 10", HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(OddOneOutGame.CardIcon, "Find the ONE mole that's different"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Mole, Palette.Purple), "A different hat shade, a crooked hat, or a missing ear"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Hex(0x3DBE7A), Icons.Mood.Happy), "Tap it first: +1, and a new board for everyone"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Teal, Icons.Mood.Sad), "Wrong tap: your board freezes for a moment"),
+                },
+                HelpFooter = "Hold the phone flat between you. First to 10 wins!" },
+            new GameInfo { Id = "count_it", Title = "Count It", Subtitle = "Quick! How many purple hats?",
+                Rules = "Moles in coloured hats pop up for a moment. Count the colour asked and tap the number first! First to 12 wins!",
+                Color = Palette.SkyBottom, GameType = typeof(CountItGame), PaintIcon = CountItGame.CardIcon, Chip = "FIRST TO 12", HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(CountItGame.CardIcon, "Watch the moles pop up, then they hide"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Mole, Palette.Purple), "Count the hats in the colour asked"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Hex(0x3DBE7A), Icons.Mood.Happy), "First right answer: +2. Right, but later: +1"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Bad, Icons.Mood.Sad), "Wrong number: your pad locks for 1 second"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Gold, Icons.Mood.Wow), "KID: one off still scores +1"),
+                },
+                HelpFooter = "Hold the phone flat between you. First to 12 wins!" },
+            new GameInfo { Id = "shadow_match", Title = "Shadow Match", Subtitle = "Whose shadow is that?",
+                Rules = "A shadow appears. Tap the coloured shape that makes it, first! Shadows may be turned or flipped. First to 10 wins!",
+                Color = Palette.SkyTop, GameType = typeof(ShadowMatchGame), PaintIcon = ShadowMatchGame.CardIcon, Chip = "FIRST TO 10", HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(ShadowMatchGame.CardIcon, "Tap the shape that makes the shadow: +1"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Mole, Palette.Orange), "A mole in a hard hat shadow: +2"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Bad, Icons.Mood.Sad), "Wrong tap: your shapes freeze for 1 second"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Gold, Icons.Mood.Fierce), "PRO: shadows turn any way and flip"),
+                },
+                HelpFooter = "Hold the phone flat between you. First to 10 wins!" },
         };
     }
 }

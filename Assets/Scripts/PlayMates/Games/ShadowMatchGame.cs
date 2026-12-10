@@ -550,6 +550,15 @@ namespace PlayMates
             p.RoundedRect(new Rect(head.x - r * 1.12f, hatBase.y - r * 0.12f, r * 2.24f, r * 0.22f), r * 0.11f, col);
         }
 
+        /// <summary>The home-screen card: a house with a chimney standing in front of its own dark shadow.</summary>
+        public static void CardIcon(Painter p, Rect r)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            PaintShape(p, Shape.ChimneyHouse, c + new Vector2(s * 0.1f, s * 0.04f), s * 0.3f, Palette.Darken(Palette.SkyTop, 0.55f), true);
+            PaintShape(p, Shape.ChimneyHouse, c + new Vector2(-s * 0.1f, -s * 0.06f), s * 0.3f, Palette.Pink, false);
+        }
+
         // ── Results ──────────────────────────────────────────────────────────────────
 
         public override string RoundStatLine(int seat)

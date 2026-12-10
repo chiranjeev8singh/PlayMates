@@ -432,6 +432,20 @@ namespace PlayMates
             if (tick && hurry && secs > 0 && !Done) Sfx.Play(Sfx.Id.Tick, 0.8f, 1.2f, 0f);
         }
 
+        /// <summary>The home-screen card: four moles, one with its hat knocked crooked, ringed in white.</summary>
+        public static void CardIcon(Painter p, Rect r)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            float rad = s * 0.2f;
+            for (int k = 0; k < 4; k++)
+            {
+                var c = r.center + new Vector2((k % 2 - 0.5f) * s * 0.46f, (0.5f - k / 2) * s * 0.44f);
+                bool odd = k == 1;
+                if (odd) p.Annulus(c, rad * 1.08f, rad * 0.16f, Palette.Cream);
+                Icons.PaintCritterRound(p, c, rad, Icons.Critter.Mole, false, 0, Palette.Purple, odd ? 24f : 0f);
+            }
+        }
+
         // ── Results ──────────────────────────────────────────────────────────────────
 
         public override string RoundStatLine(int seat)

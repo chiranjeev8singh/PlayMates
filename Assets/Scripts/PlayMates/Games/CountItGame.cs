@@ -525,6 +525,21 @@ namespace PlayMates
             }
         }
 
+        /// <summary>The home-screen card: three moles in coloured hats and a white badge asking "how many?".</summary>
+        public static void CardIcon(Painter p, Rect r)
+        {
+            float s = Mathf.Min(r.width, r.height);
+            var c = r.center;
+            float rad = s * 0.17f;
+            Icons.PaintCritterRound(p, c + new Vector2(-s * 0.24f, -s * 0.14f), rad, Icons.Critter.Mole, false, 0, Palette.Purple);
+            Icons.PaintCritterRound(p, c + new Vector2(s * 0.06f, -s * 0.2f), rad, Icons.Critter.Mole, false, 0, Palette.Pink);
+            Icons.PaintCritterRound(p, c + new Vector2(-s * 0.06f, s * 0.16f), rad, Icons.Critter.Mole, false, 0, Palette.Purple);
+            // The badge: three tally dots.
+            var b = c + new Vector2(s * 0.27f, s * 0.2f);
+            p.Circle(b, s * 0.15f, Palette.Cream);
+            for (int k = -1; k <= 1; k++) p.Circle(b + new Vector2(k * s * 0.07f, 0), s * 0.03f, Palette.Purple);
+        }
+
         // ── Results ──────────────────────────────────────────────────────────────────
 
         public override string RoundStatLine(int seat)
