@@ -3,6 +3,7 @@
     "rootNamespace": "PlayMates.Net.Tests",
     "references": [
         "PlayMates.Net",
+        "PlayMates.Logic",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

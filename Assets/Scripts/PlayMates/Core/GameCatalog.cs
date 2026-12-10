@@ -177,6 +177,42 @@ namespace PlayMates
                     new HelpRow(Icons.Trophy, "Same scramble for everyone. First to 3 wins!"),
                 },
                 HelpFooter = "KID: a small 2×3 board. PRO: a harder scramble, no numbers." },
+            new GameInfo { Id = "stack_up", Title = "Stack Up", Subtitle = "Drop it, slice it, stack it high!",
+                Rules = "Tap to drop the sliding block on your tower. Overhang gets sliced off! Tallest tower after 45 seconds wins.",
+                Color = Palette.Purple, GameType = typeof(StackUpGame), PaintIcon = StackUpGame.Card, Chip = "TALLEST TOWER", HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(StackUpGame.Card, "Tap to drop the sliding block on your tower"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Orange, Icons.Mood.Wow), "Overhang is sliced off: the next block is narrower"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Hex(0x3DBE7A), Icons.Mood.Happy), "Perfect drop: nothing sliced, and it grows back!"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Bad, Icons.Mood.Sad), "Miss the tower and it's finished (KID: it just gets thin)"),
+                    new HelpRow((p, r) => Glyphs.Clock(p, r, Palette.Ink), "45 seconds: the tallest tower wins"),
+                },
+                HelpFooter = "Hold the phone flat between you. Stack fast, stack straight!" },
+            new GameInfo { Id = "hot_potato", Title = "Hot Potato", Subtitle = "Pass the bomb before it blows!",
+                Rules = "Tap to throw the bomb on. Nobody knows when it blows! Holding it at the BANG costs a life. Last one standing wins!",
+                Color = Palette.Orange, GameType = typeof(HotPotatoGame), PaintIcon = HotPotatoGame.Card, Chip = "3 LIVES", HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(HotPotatoGame.Card, "Tap your side to throw the bomb on"),
+                    new HelpRow((p, r) => Glyphs.Clock(p, r, Palette.Ink), "The fuse is secret: listen to the tick speed up!"),
+                    new HelpRow((p, r) => HelpCritter(p, r, Icons.Critter.Bomb, null), "Holding it at the BANG: -1 life"),
+                    new HelpRow((p, r) => Icons.Face(p, r, PlayerStyle.Color(2), Icons.Mood.Cool), "3-4 players: tap = next player clockwise, swipe = aim"),
+                    new HelpRow(Icons.Trophy, "Last player with lives left wins!"),
+                },
+                HelpFooter = "Hold the phone flat between you. KID seats get 5 lives." },
+            new GameInfo { Id = "tug_of_war", Title = "Tug of War", Subtitle = "Mash to drag the knot your way!",
+                Rules = "Mash your pad to pull the rope. Drag the knot over your line to win! 4 players? Two teams: teammates' taps add up.",
+                Color = Palette.Teal, GameType = typeof(TugOfWarGame), PaintIcon = TugOfWarGame.Card, Chip = "DRAG IT OVER", HasSeatLevels = true,
+                Help = new[]
+                {
+                    new HelpRow(TugOfWarGame.Card, "Mash your pad to pull the rope your way"),
+                    new HelpRow(Icons.Trophy, "Drag the knot over your line to win"),
+                    new HelpRow((p, r) => Icons.Face(p, r, Palette.Hex(0x3DBE7A), Icons.Mood.Fierce), "Keep a steady rhythm: over 9 taps a second does nothing"),
+                    new HelpRow((p, r) => Icons.Face(p, r, PlayerStyle.Color(1), Icons.Mood.Happy), "4 players: P1 + P2 v P3 + P4. 3 players: P3 pulls 1.5x"),
+                    new HelpRow((p, r) => Glyphs.Clock(p, r, Palette.Ink), "After 30 seconds, the knot's side wins"),
+                },
+                HelpFooter = "Hold the phone flat between you. Heave!" },
         };
     }
 }
