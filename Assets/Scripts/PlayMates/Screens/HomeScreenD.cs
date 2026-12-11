@@ -122,19 +122,52 @@ namespace PlayMates
 
         // ── Tiles ─────────────────────────────────────────────────────────────────────────
 
+        /// <summary>Rows of two cards, three rows to a screen (the approved look). With more than six
+        /// games the list scrolls: each row keeps the height it would have with six.</summary>
         void BuildTilesD(List<GameInfo> games)
         {
-            var v = Layout(tileArea, vertical: true, 18);
-            v.childForceExpandHeight = true;
+            const float spacing = 18;
+            var scroll = tileArea.GetComponent<ScrollRect>();
+            if (scroll == null)
+            {
+                tileArea.gameObject.AddComponent<RectMask2D>();   // the home screen is never rotated, so RectMask2D is safe here
+                scroll = tileArea.gameObject.AddComponent<ScrollRect>();
+                scroll.horizontal = false;
+                scroll.movementType = ScrollRect.MovementType.Elastic;
+                scroll.scrollSensitivity = 30;
+                scroll.viewport = tileArea;
+            }
+            var list = UI.Rect("List", tileArea);
+            list.anchorMin = new Vector2(0, 1); list.anchorMax = new Vector2(1, 1); list.pivot = new Vector2(0.5f, 1);
+            list.anchoredPosition = Vector2.zero; list.sizeDelta = Vector2.zero;
+            var v = Layout(list, vertical: true, spacing);
+            v.childForceExpandHeight = false;
+            list.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            scroll.content = list;
+            scroll.verticalNormalizedPosition = 1;
+
+            var rows = new List<LayoutElement>();
             for (int i = 0; i < games.Count; i += 2)
             {
-                var row = UI.Rect("Row", tileArea);
-                var h = Layout(row, vertical: false, 18);
+                var row = UI.Rect("Row", list);
+                rows.Add(row.gameObject.AddComponent<LayoutElement>());
+                var h = Layout(row, vertical: false, spacing);
                 h.childForceExpandWidth = h.childForceExpandHeight = true;
                 for (int j = i; j < Mathf.Min(i + 2, games.Count); j++)
                     TileD(UI.Rect(games[j].Id, row), games[j], j);
                 if (i + 1 >= games.Count) UI.Rect("Spacer", row);
             }
+            // Row height comes from the visible area, which is only known once the screen has laid out.
+            int shown = Mathf.Min(3, rows.Count);
+            void Size()
+            {
+                float rowH = (tileArea.rect.height - spacing * (shown - 1)) / Mathf.Max(1, shown);
+                foreach (var le in rows) if (le != null) le.preferredHeight = rowH;
+                scroll.vertical = rows.Count > 3;
+            }
+            Canvas.ForceUpdateCanvases();
+            if (tileArea.rect.height > 1) Size();
+            else StartCoroutine(Ease.Delay(0f, Size));
         }
 
         /// <summary>Picture in a tone window at the top; title and line; tone rule chip and a
